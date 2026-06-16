@@ -86,9 +86,10 @@ class ThermalMesh:
     def create_mesh(self, comm=None):
         """Create initial mesh optimized for AMR"""
         if self.parameters.get('use_graded_mesh', True):
-            return self.create_graded_mesh(comm)
+            self.mesh = self.create_graded_mesh(comm)
         else:
-            return self._create_uniform_mesh(comm)
+            self.mesh =  self.create_uniform_mesh(comm)
+        return self.mesh
         # L = self.parameters['length']
         # W = self.parameters['width'] 
         # H = self.parameters['height']
@@ -125,6 +126,9 @@ class ThermalMesh:
     
     def create_uniform_mesh(self, comm=None):
         """Create uniform mesh (old method for compatibility)"""
+        from dolfin import Point, BoxMesh
+        import numpy as np
+
         L = self.parameters['length']
         W = self.parameters['width']
         H = self.parameters['height']
@@ -144,8 +148,14 @@ class ThermalMesh:
         
         print(f"Creating uniform mesh: {nx} x {ny} x {nz} = {nx*ny*nz:,} cells")
         
-        return BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx, ny, nz)
+        # return BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx, ny, nz)
+        if comm is not None:
+            return BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx, ny, nz)
+        else:
+            return BoxMesh(Point(0, 0, 0), Point(L, W, H), nx, ny, nz)
+        
     # Add this method to the ThermalMesh class in Mesh.py
+    
     def should_adapt_mesh(self, step, time, amr_interval):
         """Check if mesh adaptation should occur at this step"""
         # Don't adapt at step 0
@@ -272,14 +282,23 @@ class ThermalMesh:
         # Target resolutions
         cells_across_beam = 4
         target_cell_size_at_beam = beam_radius / cells_across_beam  # ~0.125mm for 0.5mm beam
-        z_resolution = 1e-6  # 1 micron
+        # z_resolution = 1e-6  # 1 micron
         
+        z_resolution_microns = self.parameters.get('z_resolution_microns', 1.0)
+        z_resolution = z_resolution_microns * 1e-6 
+
         # Calculate diffusion length at domain edge (for coarsest cells)
         dt = self.parameters.get('dt', 0.001)
         alpha = self.parameters['k'] / (self.parameters['rho'] * self.parameters['cp'])
         diffusion_length = np.sqrt(2 * alpha * dt)
-        max_cell_size = min(diffusion_length, min(L, W) / 10)  # Don't exceed 1/10 domain size
+        # max_cell_size = min(diffusion_length, min(L, W) / 10)  # Don't exceed 1/10 domain size
+        edge_cell_factor = self.parameters.get('edge_cell_factor', 10.0)
+        max_cell_size = target_cell_size_at_beam * edge_cell_factor
         
+        max_cell_size = min(max_cell_size, diffusion_length)
+
+
+
         print(f"\nCreating graded mesh:")
         print(f"  Target cell size at beam: {target_cell_size_at_beam*1000:.3f} mm")
         print(f"  Max cell size at edges: {max_cell_size*1000:.3f} mm")
@@ -300,11 +319,188 @@ class ThermalMesh:
         print(f"  Base mesh: {nx_base} x {ny_base} x {nz}")
         
         # Create base mesh
-        mesh = BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz)
+        # mesh = BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz)
         
+        if comm is not None:
+            mesh = BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz)
+        else:
+            mesh = BoxMesh(Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz)
+
         # Now apply graded refinement
         mesh = self._apply_graded_refinement(mesh, laser_x, laser_y, beam_radius, 
                                             target_cell_size_at_beam, max_cell_size)
+        
+        return mesh
+
+    def create_physics_based_graded_mesh(self, comm=None):
+        """
+        Create a mesh with physics-based grading for full-field temperature accuracy.
+        
+        Zones:
+        1. Beam core (r < 2×beam_radius): Finest - captures steep gradients
+        2. Near field (r < 5×beam_radius): Fine - thermal diffusion zone  
+        3. Mid field (r < 15×beam_radius): Medium - temperature still varying
+        4. Far field (r > 15×beam_radius): Coarse - slow variations, bulk behavior
+        
+        Z-grading:
+        - Fine near top surface (laser side)
+        - Coarse near bottom (heat hasn't penetrated deeply)
+        """
+        import dolfin as df
+        from dolfin import Point, BoxMesh
+        import numpy as np
+        
+        # Domain parameters
+        L = self.parameters['length']
+        W = self.parameters['width']
+        H = self.parameters['height']
+        beam_radius = self.parameters['beam_radius']
+        
+        # Laser position
+        laser_x = self.parameters.get('laser_x_position', L/2)
+        laser_y = self.parameters.get('laser_y_position', W/2)
+        if laser_x is None or str(laser_x).lower() == "center":
+            laser_x = L / 2
+        if laser_y is None or str(laser_y).lower() == "center":
+            laser_y = W / 2
+        
+        # Material properties for physics-based sizing
+        k = self.parameters['k']
+        rho = self.parameters['rho']
+        cp = self.parameters['cp']
+        alpha = k / (rho * cp)
+        dt = self.parameters['dt']
+        t_total = self.parameters['total_time']
+        
+        # Physics-based cell sizes
+        # Beam zone: resolve the Gaussian profile (need ~4-6 cells across beam)
+        cells_across_beam = self.parameters.get('cells_across_beam', 4)
+        min_cell_xy = beam_radius / cells_across_beam
+        
+        # Far field: based on diffusion length (larger cells OK where gradients are small)
+        diffusion_length = np.sqrt(4 * alpha * t_total)
+        max_cell_xy = min(diffusion_length / 2, min(L, W) / 10)  # At least 10 cells across domain
+        
+        # Z-resolution: fine at top, coarser at bottom
+        z_res_top = self.parameters.get('z_resolution_microns', 50.0) * 1e-6
+        z_res_bottom = min(H / 5, z_res_top * 10)  # 10x coarser at bottom, but at least 5 layers
+        
+        # Define refinement zones (radii in terms of beam_radius)
+        zones = [
+            {'name': 'beam_core',  'r_max': 4.0,  'cell_factor': 1.0},
+            {'name': 'near_field', 'r_max': 10.0,  'cell_factor': 2.0},
+            {'name': 'mid_field',  'r_max': 30.0, 'cell_factor': 4.0},
+            {'name': 'far_field',  'r_max': np.inf, 'cell_factor': 8.0},
+        ]
+        
+        print(f"\n{'='*60}")
+        print(f"PHYSICS-BASED GRADED MESH")
+        print(f"{'='*60}")
+        print(f"Domain: {L*1000:.1f} × {W*1000:.1f} × {H*1000:.3f} mm")
+        print(f"Beam: radius={beam_radius*1000:.2f}mm at ({laser_x*1000:.1f}, {laser_y*1000:.1f})mm")
+        print(f"Thermal diffusivity α = {alpha:.2e} m²/s")
+        print(f"Diffusion length (t={t_total}s): {diffusion_length*1000:.1f} mm")
+        print(f"\nCell sizes:")
+        print(f"  Beam core:  {min_cell_xy*1000:.3f} mm")
+        print(f"  Far field:  {max_cell_xy*1000:.2f} mm")
+        print(f"  Z (top):    {z_res_top*1e6:.1f} μm")
+        print(f"  Z (bottom): {z_res_bottom*1e6:.1f} μm")
+        print(f"\nRefinement zones:")
+        for z in zones:
+            r = z['r_max'] * beam_radius * 1000 if z['r_max'] != np.inf else 'edge'
+            print(f"  {z['name']:12s}: r < {r} mm, cell size ×{z['cell_factor']:.0f}")
+        
+        # Start with coarse base mesh
+        nx_base = max(8, int(L / max_cell_xy))
+        ny_base = max(8, int(W / max_cell_xy))
+        nz_base = max(5, int(H / z_res_bottom))
+        
+        print(f"\nBase mesh: {nx_base} × {ny_base} × {nz_base} = {nx_base*ny_base*nz_base:,} cells")
+        
+        # Create base mesh
+        if comm is not None:
+            mesh = BoxMesh(comm, Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz_base)
+        else:
+            mesh = BoxMesh(Point(0, 0, 0), Point(L, W, H), nx_base, ny_base, nz_base)
+        
+        # Apply zone-based refinement
+        max_cells = self.parameters.get('max_cells', 200000)
+        
+        # Refinement passes - refine from outside in
+        refinement_radii = [15.0, 5.0, 2.0]  # In units of beam_radius
+        
+        for level, zone_r in enumerate(refinement_radii):
+            if mesh.num_cells() > max_cells * 0.8:
+                print(f"  Stopping refinement at level {level} ({mesh.num_cells():,} cells)")
+                break
+            
+            cell_markers = df.MeshFunction("bool", mesh, mesh.topology().dim())
+            cell_markers.set_all(False)
+            
+            cells_marked = 0
+            target_radius = zone_r * beam_radius
+            
+            for cell in df.cells(mesh):
+                midpoint = cell.midpoint()
+                
+                # Distance from beam center (XY plane)
+                dist_xy = np.sqrt((midpoint.x() - laser_x)**2 + (midpoint.y() - laser_y)**2)
+                
+                # Distance from top surface
+                dist_z = H - midpoint.z()
+                
+                # Current cell size
+                cell_size = cell.h()
+                
+                # Determine target cell size based on zone
+                if dist_xy < 2.0 * beam_radius:
+                    target_size = min_cell_xy
+                elif dist_xy < 5.0 * beam_radius:
+                    target_size = min_cell_xy * 2
+                elif dist_xy < 15.0 * beam_radius:
+                    target_size = min_cell_xy * 4
+                else:
+                    target_size = max_cell_xy
+                
+                # Also consider Z-grading: finer near top
+                z_factor = 1.0 + 2.0 * (dist_z / H)  # 1× at top, 3× at bottom
+                target_size *= np.sqrt(z_factor)  # Moderate the Z effect
+                
+                # Mark for refinement if cell is too large AND in current zone
+                if dist_xy < target_radius and cell_size > target_size * 1.3:
+                    cell_markers[cell] = True
+                    cells_marked += 1
+            
+            if cells_marked > 0:
+                # Check if refinement would exceed limit
+                estimated_new_cells = mesh.num_cells() + cells_marked * 7  # ~8× per refinement
+                if estimated_new_cells > max_cells:
+                    print(f"  Level {level+1}: Would exceed {max_cells:,} cells, limiting...")
+                    # Only refine innermost cells
+                    cell_markers.set_all(False)
+                    cells_marked = 0
+                    for cell in df.cells(mesh):
+                        midpoint = cell.midpoint()
+                        dist_xy = np.sqrt((midpoint.x() - laser_x)**2 + (midpoint.y() - laser_y)**2)
+                        if dist_xy < target_radius / 2:
+                            cell_markers[cell] = True
+                            cells_marked += 1
+                            if mesh.num_cells() + cells_marked * 7 > max_cells:
+                                break
+                
+                if cells_marked > 0:
+                    mesh = df.refine(mesh, cell_markers)
+                    print(f"  Level {level+1} (r<{target_radius*1000:.1f}mm): "
+                        f"refined {cells_marked} cells → {mesh.num_cells():,} total")
+        
+        # Final statistics
+        h_min = mesh.hmin()
+        h_max = mesh.hmax()
+        print(f"\nFinal mesh statistics:")
+        print(f"  Total cells: {mesh.num_cells():,}")
+        print(f"  Cell size range: {h_min*1000:.3f} - {h_max*1000:.2f} mm")
+        print(f"  Size ratio: {h_max/h_min:.1f}×")
+        print(f"{'='*60}\n")
         
         return mesh
 
@@ -313,13 +509,19 @@ class ThermalMesh:
         """Apply graded refinement - fine at laser, coarse at edges"""
         import dolfin as df
         
-        refinement_levels = 3  # Number of refinement zones
+        refinement_levels = 1  # Number of refinement zones
         
+        if mesh.num_cells() > 30000:
+            print(f"  Skipping refinement - mesh already has {mesh.num_cells():,} cells")
+            return mesh
+
         for level in range(refinement_levels):
             cell_markers = df.MeshFunction("bool", mesh, mesh.topology().dim())
             cell_markers.set_all(False)
             
             cells_marked = 0
+
+            
             for cell in df.cells(mesh):
                 # Get cell center and size
                 midpoint = cell.midpoint()

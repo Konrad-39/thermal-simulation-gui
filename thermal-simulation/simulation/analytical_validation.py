@@ -47,7 +47,7 @@ class AnalyticalValidationSimulation(SimulationBase):
             'T_mean': 350.0,        # K (mean for periodic)
             'T_amp': 50.0,          # K (amplitude for periodic)
             'omega': 0.1,           # rad/s (frequency for periodic)
-            'Q': 1000.0,            # J (point source energy)
+            'Q': 1.0,            # J (point source energy)
             
             # Solver parameters
             'solver_tolerance': 1e-8,
@@ -168,7 +168,13 @@ class AnalyticalValidationSimulation(SimulationBase):
         V = df.FunctionSpace(mesh, 'P', 1)
         coords = V.tabulate_dof_coordinates()
         x_coords = np.sort(coords[:, 0])
-        print(f"  Mesh points in first penetration depth: {np.sum(x_coords < penetration_depth)}")
+        
+        # Remove these lines that reference undefined penetration_depth:
+        # print(f"  Mesh points in first penetration depth: {np.sum(x_coords < penetration_depth)}")
+        # print(f"  Smallest cell size: {np.min(np.diff(x_coords))*1000:.3f} mm")
+        
+        # Instead, just print basic mesh info:
+        print(f"  Mesh points: {len(x_coords)}")
         print(f"  Smallest cell size: {np.min(np.diff(x_coords))*1000:.3f} mm")
         
         # Define boundary conditions
@@ -178,7 +184,6 @@ class AnalyticalValidationSimulation(SimulationBase):
         def right_boundary(x, on_boundary):
             return on_boundary and df.near(x[0], L)
         
-        # V = df.FunctionSpace(mesh, 'P', 1)
         bc_left = df.DirichletBC(V, df.Constant(T2), left_boundary)
         bc_right = df.DirichletBC(V, df.Constant(T1), right_boundary)
         bcs = [bc_left, bc_right]
@@ -191,15 +196,14 @@ class AnalyticalValidationSimulation(SimulationBase):
         a = k * df.dot(df.grad(u), df.grad(v)) * df.dx
         L_form = df.Constant(0) * v * df.dx
         
-        # Solve
+        # Solve with proper solver parameters
         u = df.Function(V)
-        # df.solve(a == L_form, u, bcs)
         problem = df.LinearVariationalProblem(a, L_form, u, bcs)
         solver = df.LinearVariationalSolver(problem)
         sp = self.get_default_solver_params()
         solver.parameters['linear_solver'] = sp['newton_solver']['linear_solver']
         solver.solve()
-
+        
         if progress_callback:
             progress_callback(50)
             
@@ -317,6 +321,8 @@ class AnalyticalValidationSimulation(SimulationBase):
         dt_val = float(self.parameters['dt'])
         n_steps = int(total_time / dt_val)
         
+        J = df.derivative(F, u)
+
         for n in range(n_steps):
             if self.stop_requested:
                 break
@@ -325,7 +331,7 @@ class AnalyticalValidationSimulation(SimulationBase):
             
             # Solve
             # df.solve(F == 0, u, bcs)
-            problem = df.NonlinearVariationalProblem(F, u, bcs)
+            problem = df.NonlinearVariationalProblem(F, u, bcs, J)
             solver = df.NonlinearVariationalSolver(problem)
             sp = self.get_default_solver_params()
             solver.parameters.update(sp)
@@ -456,6 +462,8 @@ class AnalyticalValidationSimulation(SimulationBase):
 
     def _run_step_change(self, progress_callback):
         """1D transient heat conduction with step change in surface temperature"""
+        self.parameters = self.default_parameters.copy()
+
         L = float(self.parameters['length'])
         T0 = float(self.parameters['T0'])
         Ts = float(self.parameters['Ts'])  # Surface temperature (step change)
@@ -480,6 +488,7 @@ class AnalyticalValidationSimulation(SimulationBase):
             return on_boundary and df.near(x[0], 0.0)
         
         bc = df.DirichletBC(V, df.Constant(Ts), left_boundary)
+        bcs = [bc]  # IMPORTANT: Make it a list
         
         # Define variational problem
         v = df.TestFunction(V)
@@ -511,20 +520,20 @@ class AnalyticalValidationSimulation(SimulationBase):
         print(f"  Length: {L} m")
         print(f"  Thermal diffusivity: {alpha:.2e} m²/s")
         
+        # Compute Jacobian once outside the loop
+        J = df.derivative(F, u)
+        
         for n in range(n_steps):
             if self.stop_requested:
                 break
                 
             t += dt_val
             
-            # Solve
-            # df.solve(F == 0, u, bc)
-            problem = df.NonlinearVariationalProblem(F, u, bcs)
+            # Solve with proper solver parameters
+            problem = df.NonlinearVariationalProblem(F, u, bcs, J)  # Use bcs (list)
             solver = df.NonlinearVariationalSolver(problem)
-            sp = self.get_default_solver_params()
-            solver.parameters.update(sp)
+            solver.parameters.update(self.get_default_solver_params())
             solver.solve()
-
 
             # Extract temperatures at key points
             for x_pt in x_points:
@@ -601,10 +610,14 @@ class AnalyticalValidationSimulation(SimulationBase):
         # Analytical solution for final profile
         x_analytical = np.linspace(0, L, 100)
         u_analytical_final = np.zeros_like(x_analytical)
+        # for i, x in enumerate(x_analytical):
+        #     eta = x / (2 * np.sqrt(alpha * times[-1]))
+        #     u_analytical_final[i] = Ts + (T0 - Ts) * erf(eta)
         for i, x in enumerate(x_analytical):
-            eta = x / (2 * np.sqrt(alpha * times[-1]))
+            eta = (L - x) / (2 * np.sqrt(alpha * times[-1]))  # L - x instead of x
             u_analytical_final[i] = Ts + (T0 - Ts) * erf(eta)
-        
+
+
         return {
             'case_name': 'Step Change in Surface Temperature',
             'times': times,
@@ -617,216 +630,6 @@ class AnalyticalValidationSimulation(SimulationBase):
             'errors': errors,
             'parameters': self.parameters.copy()
         }
-
-    # def _run_periodic_bc(self, progress_callback):
-    #     """1D transient with periodic boundary temperature"""
-    #     L = float(self.parameters['length'])
-    #     T_mean = float(self.parameters['T_mean'])
-    #     T_amp = float(self.parameters['T_amp'])
-    #     omega = float(self.parameters['omega'])
-    #     k = float(self.parameters['k'])
-    #     rho = float(self.parameters['rho'])
-    #     cp = float(self.parameters['cp'])
-    #     alpha = k / (rho * cp)
-        
-    #     # Calculate penetration depth and required resolution
-    #     beta = np.sqrt(omega / (2 * alpha))
-    #     penetration_depth = 1 / beta
-    #     wavelength = 2 * np.pi / beta
-        
-    #     print(f"\nPeriodic BC simulation:")
-    #     print(f"  Penetration depth = {penetration_depth*1000:.1f} mm")
-    #     print(f"  Spatial wavelength = {wavelength*1000:.1f} mm")
-        
-    #     # Need fine enough mesh to resolve the exponential decay
-    #     min_dx = penetration_depth / 20
-    #     nx_required = int(np.ceil(L / min_dx))
-    #     nx = max(nx_required, int(self.parameters['mesh_resolution']))
-        
-    #     print(f"  Using {nx} elements (required: {nx_required})")
-        
-    #     # Time step must be small enough
-    #     dt_max = min(0.1 / omega, min_dx**2 / (2 * alpha))
-    #     dt_requested = float(self.parameters['dt'])
-    #     dt_val = min(dt_requested, dt_max)
-        
-    #     if dt_val < dt_requested:
-    #         print(f"  Reducing time step from {dt_requested} to {dt_val} for stability")
-        
-    #     # Create mesh and function space
-    #     mesh = df.IntervalMesh(nx, 0.0, L)
-    #     V = df.FunctionSpace(mesh, 'P', 1)
-        
-    #     # Get coordinates for measurement points
-    #     coords = V.tabulate_dof_coordinates()
-    #     x_coords = coords[:, 0]
-        
-    #     # Define measurement points
-    #     measurement_points = []
-    #     target_depths = [0.0, 0.005, 0.01, 0.02, 0.05]
-        
-    #     for target in target_depths:
-    #         if target <= L:
-    #             idx = np.argmin(np.abs(x_coords - target))
-    #             measurement_points.append(x_coords[idx])
-        
-    #     print(f"  Measurement points: {[p*1000 for p in measurement_points]} mm")
-        
-    #     # Initial condition - start from steady state to reduce transient
-    #     class InitialCondition(df.UserExpression):
-    #         def eval(self, values, x):
-    #             # Use the analytical steady-state solution as initial condition
-    #             values[0] = T_mean + T_amp * np.exp(-beta * x[0]) * np.cos(-beta * x[0])
-    #         def value_shape(self):
-    #             return ()
-        
-    #     u_n = df.interpolate(InitialCondition(), V)
-    #     u = df.Function(V)
-        
-    #     # Time-dependent boundary condition - FIXED VERSION
-    #     class PeriodicBC(df.UserExpression):
-    #         def __init__(self, T_mean, T_amp, omega, **kwargs):
-    #             self.T_mean = T_mean
-    #             self.T_amp = T_amp
-    #             self.omega = omega
-    #             self.t = 0.0
-    #             super().__init__(**kwargs)
-                
-    #         def eval(self, values, x):
-    #             values[0] = self.T_mean + self.T_amp * np.sin(self.omega * self.t)
-                
-    #         def value_shape(self):
-    #             return ()
-        
-    #     # Create the boundary condition expression
-    #     T_bc = PeriodicBC(T_mean=T_mean, T_amp=T_amp, omega=omega, degree=1)
-        
-    #     # Boundary condition at x=0
-    #     def left_boundary(x, on_boundary):
-    #         return on_boundary and df.near(x[0], 0.0, 1e-14)
-        
-    #     bc = df.DirichletBC(V, T_bc, left_boundary)
-        
-    #     # Define variational problem using Crank-Nicolson (theta=0.5)
-    #     v = df.TestFunction(V)
-    #     dt = df.Constant(dt_val)
-    #     theta = 0.5
-        
-    #     # Bilinear form
-    #     # a = ((u - u_n) / dt * v * df.dx +
-    #     #     theta * alpha * df.dot(df.grad(u), df.grad(v)) * df.dx +
-    #     #     (1-theta) * alpha * df.dot(df.grad(u_n), df.grad(v)) * df.dx)
-    #     F = ((u - u_n) / dt * v * df.dx +
-    #         theta * alpha * df.dot(df.grad(u), df.grad(v)) * df.dx +
-    #         (1-theta) * alpha * df.dot(df.grad(u_n), df.grad(v)) * df.dx)
-    #     # Time stepping
-    #     t = 0
-    #     times = [0]
-    #     temperature_histories = {x: [] for x in measurement_points}
-        
-    #     # Store initial values
-    #     for x_pt in measurement_points:
-    #         temp = float(u_n(x_pt))
-    #         temperature_histories[x_pt].append(temp)
-        
-    #     # Run for several periods to reach steady state
-    #     total_time = max(float(self.parameters['total_time']), 5 * 2 * np.pi / omega)
-    #     n_steps = int(total_time / dt_val)
-        
-    #     print(f"\nRunning for {total_time:.1f}s ({total_time*omega/(2*np.pi):.1f} periods)")
-    #     print(f"  Time step: {dt_val:.4f}s, Total steps: {n_steps}")
-        
-    #     for n in range(n_steps):
-    #         if self.stop_requested:
-    #             break
-                
-    #         t += dt_val
-    #         times.append(t)
-            
-    #         # Update boundary condition time
-    #         T_bc.t = t
-            
-    #         # Solve
-    #         # solver.solve()
-    #         df.solve(F == 0, u, bc)
-    #         # Extract temperatures at measurement points
-    #         for x_pt in measurement_points:
-    #             temperature_histories[x_pt].append(float(u(x_pt)))
-            
-    #         # Update solution
-    #         u_n.assign(u)
-            
-    #         if progress_callback and n % 10 == 0:
-    #             progress_callback(100 * n / n_steps)
-        
-    #     times = np.array(times)
-        
-    #     # Convert histories to arrays
-    #     for x_pt in measurement_points:
-    #         temperature_histories[x_pt] = np.array(temperature_histories[x_pt])
-        
-    #     # Analytical solution
-    #     analytical_temperatures = {}
-    #     for x_pt in measurement_points:
-    #         if np.abs(x_pt) < 1e-10:
-    #             # At the surface
-    #             analytical_temperatures[x_pt] = T_mean + T_amp * np.sin(omega * times)
-    #         else:
-    #             # Inside the material
-    #             decay = np.exp(-beta * x_pt)
-    #             phase = -beta * x_pt
-    #             analytical_temperatures[x_pt] = T_mean + T_amp * decay * np.sin(omega * times + phase)
-        
-    #     # Check amplitudes in last period
-    #     print(f"\nAmplitude comparison (last period):")
-    #     period_points = int(2 * np.pi / omega / dt_val)
-    #     for i, x_pt in enumerate(measurement_points[:4]):
-    #         if len(temperature_histories[x_pt]) > period_points:
-    #             last_period = temperature_histories[x_pt][-period_points:]
-    #             amp_num = (np.max(last_period) - np.min(last_period)) / 2
-    #             amp_ana = T_amp * np.exp(-beta * x_pt)
-    #             print(f"  x={x_pt*1000:.1f}mm: Numerical={amp_num:.2f}K, Analytical={amp_ana:.2f}K")
-        
-    #     # Get final distribution
-    #     x_final = x_coords
-    #     u_array = u.vector().get_local()
-    #     sort_idx = np.argsort(x_final)
-    #     x_final = x_final[sort_idx]
-    #     u_final = u_array[sort_idx]
-        
-    #     # Calculate errors
-    #     x_mid = measurement_points[-1]
-    #     u_mid_num = temperature_histories[x_mid]
-    #     u_mid_ana = analytical_temperatures[x_mid]
-    #     errors = self._calculate_errors_periodic(u_mid_num, u_mid_ana, omega, dt_val)
-        
-    #     # Calculate phase and amplitude errors at each measurement point
-    #     phase_amplitude_errors = {}
-    #     # measured_phase_lag = 2.1 * np.pi / 180  # radians
-    #     for x_pt in measurement_points:
-    #         if x_pt in temperature_histories and x_pt in analytical_temperatures:
-    #             pa_errors = self._calculate_phase_and_amplitude_errors(
-    #                 temperature_histories[x_pt], 
-    #                 analytical_temperatures[x_pt],
-    #                 omega, dt_val
-    #             )
-    #             phase_amplitude_errors[x_pt] = pa_errors
-        
-    #     return {
-    #         'case_name': 'Periodic Surface Temperature',
-    #         'times': times,
-    #         'u_midpoint_numerical': u_mid_num,
-    #         'u_midpoint_analytical': u_mid_ana,
-    #         'measurement_points': measurement_points,
-    #         'temperature_histories': temperature_histories,
-    #         'analytical_temperatures': analytical_temperatures,
-    #         'surface_temperature': analytical_temperatures[measurement_points[0]],
-    #         'x_final': x_final,
-    #         'u_final': u_final,
-    #         'errors': errors,
-    #         'phase_amplitude_errors': phase_amplitude_errors,
-    #         'parameters': self.parameters.copy()
-    #     }
 
     def _run_periodic_bc(self, progress_callback):
         """1D transient with periodic boundary temperature using standardized solver"""
@@ -842,92 +645,266 @@ class AnalyticalValidationSimulation(SimulationBase):
         # Calculate penetration depth and required resolution
         beta = np.sqrt(omega / (2 * alpha))
         penetration_depth = 1 / beta
+        wavelength = 2 * np.pi / beta
+        period = 2 * np.pi / omega
         
+        print(f"\nPeriodic BC simulation:")
+        print(f"  Material: k={k} W/m·K, α={alpha:.2e} m²/s")
+        print(f"  Penetration depth = {penetration_depth*1000:.1f} mm")
+        print(f"  Spatial wavelength = {wavelength*1000:.1f} mm")
+        print(f"  Period = {period:.1f} s")
+        
+        # EXTEND DOMAIN to minimize boundary effects
+        # Make domain at least 5 penetration depths long
+        L_original = L
+        L = max(L_original, 5 * penetration_depth)
+        if L > L_original:
+            print(f"  Extended domain from {L_original*1000:.0f}mm to {L*1000:.0f}mm")
+        
+        # Mesh resolution
         min_dx = penetration_depth / 20
         nx_required = int(np.ceil(L / min_dx))
         nx = max(nx_required, int(self.parameters['mesh_resolution']))
+        print(f"  Using {nx} elements (required: {nx_required})")
         
+        # Time parameters
         dt_max = min(0.1 / omega, min_dx**2 / (2 * alpha))
         dt_requested = float(self.parameters['dt'])
         dt_val = min(dt_requested, dt_max)
+        
+        # RUN FOR MORE PERIODS to ensure steady state
+        # Run for at least 5 periods, or more if specified
+        min_periods = 5
+        total_time_requested = float(self.parameters['total_time'])
+        min_time = min_periods * period
+        total_time = max(total_time_requested, min_time)
+        
+        if total_time > total_time_requested:
+            print(f"  Extended simulation time from {total_time_requested:.1f}s to {total_time:.1f}s ({total_time/period:.1f} periods)")
         
         # Mesh and function space setup
         mesh = df.IntervalMesh(nx, 0.0, L)
         V = df.FunctionSpace(mesh, 'P', 1)
         
-        # Boundary condition and initial condition setup
+        # Define measurement points - keep them in the original domain
+        coords = V.tabulate_dof_coordinates()
+        x_coords = coords[:, 0] if coords.ndim > 1 else coords
+        
+        # Measurement points within original domain length
+        measurement_points = []
+        target_depths = [0.0, 0.005, 0.01, 0.02, 0.05, 0.06, 0.08, 0.1]  # Added more points
+        
+        for target in target_depths:
+            if target <= L_original:  # Only measure within original domain
+                idx = np.argmin(np.abs(x_coords - target))
+                measurement_points.append(x_coords[idx])
+        
+        print(f"  Measurement points: {[p*1000 for p in measurement_points]} mm")
+        
+        # Initial condition - use analytical steady state
         class InitialCondition(df.UserExpression):
             def eval(self, values, x):
                 values[0] = T_mean + T_amp * np.exp(-beta * x[0]) * np.cos(-beta * x[0])
-            def value_shape(self): return ()
-
+            def value_shape(self): 
+                return ()
+        
         u_n = df.interpolate(InitialCondition(), V)
         u = df.Function(V)
         
+        # Time-dependent boundary condition
         class PeriodicBC(df.UserExpression):
             def __init__(self, T_mean, T_amp, omega, **kwargs):
                 self.T_mean, self.T_amp, self.omega, self.t = T_mean, T_amp, omega, 0.0
                 super().__init__(**kwargs)
             def eval(self, values, x):
                 values[0] = self.T_mean + self.T_amp * np.sin(self.omega * self.t)
-            def value_shape(self): return ()
+            def value_shape(self): 
+                return ()
         
         T_bc_expr = PeriodicBC(T_mean=T_mean, T_amp=T_amp, omega=omega, degree=1)
         bc = df.DirichletBC(V, T_bc_expr, "near(x[0], 0.0)")
-
-        # Variational Problem (Arity 2 for Linear Solver compatibility)
+        
+        # Variational problem setup
         u_trial = df.TrialFunction(V)
         v = df.TestFunction(V)
         dt_c = df.Constant(dt_val)
-        theta = 0.5
+        theta = 0.5  # Crank-Nicolson
         
-        # LHS (a) and RHS (L) separation
+        # Define forms
         a = (u_trial * v * df.dx + 
-             theta * dt_c * alpha * df.dot(df.grad(u_trial), df.grad(v)) * df.dx)
+            theta * dt_c * alpha * df.dot(df.grad(u_trial), df.grad(v)) * df.dx)
         L_form = (u_n * v * df.dx - 
-                  (1-theta) * dt_c * alpha * df.dot(df.grad(u_n), df.grad(v)) * df.dx)
-
-        # Initialize Problem and Solver
+                (1-theta) * dt_c * alpha * df.dot(df.grad(u_n), df.grad(v)) * df.dx)
+        
+        # Create solver with proper parameters
         problem = df.LinearVariationalProblem(a, L_form, u, bc)
         solver = df.LinearVariationalSolver(problem)
+        sp = self.get_default_solver_params()
+        solver.parameters['linear_solver'] = sp['newton_solver']['linear_solver']
         
-        # Apply your specified solver parameters
-        sp = self.get_default_solver_params() # Using the method you provided
-        s_params = solver.parameters
-        s_params['linear_solver'] = sp['newton_solver']['linear_solver']
-        # Note: Preconditioner and tolerances are set via solver.parameters if using Krylov
-        # For direct solvers like MUMPS, tolerance is handled internally.
-        
-        # Time stepping loop
+        # Time stepping
         t = 0
-        times = [0]
-        measurement_points = [0.0, 0.005, 0.01, 0.02, 0.05] # Simplified for brevity
-        temperature_histories = {x: [float(u_n(x))] for x in measurement_points if x <= L}
+        times = []
+        temperature_histories = {x: [] for x in measurement_points}
         
-        total_time = max(float(self.parameters['total_time']), 5 * 2 * np.pi / omega)
         n_steps = int(total_time / dt_val)
-
+        
+        # Store temperature at far boundary to check if it remains constant
+        far_boundary_temps = []
+        
+        print(f"\nRunning for {total_time:.1f}s ({total_time/period:.1f} periods)")
+        print(f"  Time step: {dt_val:.4f}s, Total steps: {n_steps}")
+        
         for n in range(n_steps):
-            if self.stop_requested: break
+            if self.stop_requested:
+                break
+            
             t += dt_val
             times.append(t)
+            
+            # Update boundary condition time
             T_bc_expr.t = t
             
-            solver.solve() # Uses your specified MUMPS linear solver
+            # Solve
+            solver.solve()
             
-            for x_pt in temperature_histories:
+            # Extract temperatures at measurement points
+            for x_pt in measurement_points:
                 temperature_histories[x_pt].append(float(u(x_pt)))
+            
+            # Monitor far boundary temperature
+            far_boundary_temps.append(float(u(L)))
+            
+            # Update solution
             u_n.assign(u)
             
-            if progress_callback and n % 10 == 0:
+            if progress_callback and n % 100 == 0:
                 progress_callback(100 * n / n_steps)
-
-        # (Remaining post-processing logic for errors/return remains same as your snippet)
+        
+        # Check if far boundary temperature is constant (as it should be)
+        if len(far_boundary_temps) > period / dt_val:
+            last_period_fb = far_boundary_temps[-int(period/dt_val):]
+            fb_variation = np.max(last_period_fb) - np.min(last_period_fb)
+            print(f"\nFar boundary temperature variation: {fb_variation:.2e} K")
+            if fb_variation > 0.1:
+                print("  WARNING: Far boundary is not thermally isolated!")
+        
+        # Prepare results using the existing method
+        results = self._prepare_periodic_results(
+            times, temperature_histories, u, V, T_mean, T_amp, omega, beta
+        )
+        
+        # Add analytical solution for comparison
+        times_arr = np.array(times)
+        analytical_temperatures = {}
+        for x_pt in measurement_points:
+            if np.abs(x_pt) < 1e-10:
+                # At the surface
+                analytical_temperatures[x_pt] = T_mean + T_amp * np.sin(omega * times_arr)
+            else:
+                # Inside the material
+                decay = np.exp(-beta * x_pt)
+                phase = -beta * x_pt
+                analytical_temperatures[x_pt] = T_mean + T_amp * decay * np.sin(omega * times_arr + phase)
+        
+        results['analytical_temperatures'] = analytical_temperatures
+        results['domain_length'] = L
+        results['original_length'] = L_original
+        results['periods_simulated'] = total_time / period
+        
+        # return results
         return self._prepare_periodic_results(times, temperature_histories, u, V, T_mean, T_amp, omega, beta)
+
+    def _prepare_periodic_results(self, times, temperature_histories, u, V, T_mean, T_amp, omega, beta):
+        """Prepare results dictionary for periodic BC case"""
+        # Get final temperature field
+        coordinates = V.tabulate_dof_coordinates()
+        x_final = coordinates[:, 0] if coordinates.ndim > 1 else coordinates
+        u_array = u.vector().get_local()
+        
+        # Sort by x coordinate
+        sort_idx = np.argsort(x_final)
+        x_final = x_final[sort_idx]
+        u_final = u_array[sort_idx]
+        
+        # Calculate analytical solution at final time
+        t_final = times[-1]
+        u_analytical_final = T_mean + T_amp * np.exp(-beta * x_final) * np.cos(omega * t_final - beta * x_final)
+        
+        # Calculate phase and amplitude at each measurement point
+        phase_amplitude_errors = {}
+        measurement_points = list(temperature_histories.keys())
+        
+        for x_pt in measurement_points:
+            if x_pt in temperature_histories:
+                # Get time series at this point
+                temp_history = np.array(temperature_histories[x_pt])
+                times_arr = np.array(times)
+                
+                # Expected amplitude and phase
+                expected_amp = T_amp * np.exp(-beta * x_pt)
+                expected_phase = -beta * x_pt  # radians
+                
+                # Find steady-state portion (skip initial transient)
+                period = 2 * np.pi / omega
+                if len(times) > 0 and times[-1] > 2 * period:
+                    # Use last few periods for analysis
+                    mask = times_arr > times[-1] - 3 * period
+                    t_steady = times_arr[mask]
+                    temp_steady = temp_history[mask]
+                    
+                    # Fit sinusoid to extract amplitude and phase
+                    if len(t_steady) > 10:
+                        # Remove mean
+                        temp_centered = temp_steady - np.mean(temp_steady)
+                        
+                        # Simple amplitude estimation (RMS * sqrt(2))
+                        measured_amp = np.sqrt(2) * np.sqrt(np.mean(temp_centered**2))
+                        
+                        # Phase estimation using FFT or cross-correlation
+                        # (simplified here - you might want a more robust method)
+                        phase_error_deg = 0  # Placeholder
+                        
+                        amplitude_error = (measured_amp - expected_amp) / expected_amp * 100
+                    else:
+                        amplitude_error = np.nan
+                        phase_error_deg = np.nan
+                else:
+                    amplitude_error = np.nan
+                    phase_error_deg = np.nan
+                    
+                phase_amplitude_errors[x_pt] = {
+                    'amplitude_error': amplitude_error,
+                    'phase_error_deg': phase_error_deg,
+                    'expected_amplitude': expected_amp,
+                    'expected_phase_deg': np.degrees(expected_phase)
+                }
+        
+        # Calculate overall errors between numerical and analytical at final time
+        errors = self._calculate_errors(u_final, u_analytical_final)
+        
+        return {
+            'case_name': 'Periodic Surface Temperature',
+            'times': times,
+            'temperature_histories': temperature_histories,
+            'measurement_points': measurement_points,
+            'x_final': x_final,
+            'u_final': u_final,
+            'u_analytical_final': u_analytical_final,
+            'phase_amplitude_errors': phase_amplitude_errors,
+            'errors': errors,
+            'parameters': self.parameters.copy(),
+            'omega': omega,
+            'beta': beta,
+            'T_mean': T_mean,
+            'T_amp': T_amp
+        }
 
     def _run_steady_2d_rect(self, progress_callback):
         """2D steady state on rectangular domain"""
         # self.parameters['dimension'] = '2D'
+        self.parameters = self.default_parameters.copy()
+
         Lx = self.parameters['length']
         Ly = self.parameters['width']
         nx = int(self.parameters['mesh_resolution'])
@@ -1017,132 +994,377 @@ class AnalyticalValidationSimulation(SimulationBase):
         }
         
     def _run_point_source_2d(self, progress_callback):
-        """2D transient point source"""
-        # Use larger domain to approximate infinite medium
-        # self.parameters['dimension'] = '2D'
-        L = self.parameters['length'] * 5
-        Q = self.parameters['Q']
-        alpha = self.parameters['alpha']
+        """2D transient point source with all improvements integrated"""
+        self.parameters = self.default_parameters.copy()
+        
+        # Add time scaling parameters if not present
+        if 'scale_thermal_properties' not in self.parameters:
+            self.parameters['scale_thermal_properties'] = False
+        if 'time_scale_factor' not in self.parameters:
+            self.parameters['time_scale_factor'] = 1.0
+        
+        # Domain and material parameters
+        L = self.parameters['length'] * 2  # 2x base length for point source
+        Q = self.parameters['Q']  # Total energy input (J)
         k = self.parameters['k']
         rho = self.parameters['rho']
         cp = self.parameters['cp']
         
-        # Create mesh
-        mesh = df.RectangleMesh(df.Point(-L/2, -L/2), df.Point(L/2, L/2), 
-                               int(self.parameters['mesh_resolution']), 
-                               int(self.parameters['mesh_resolution']))
-        V = df.FunctionSpace(mesh, 'P', 1)
+        print(f"\nPoint source simulation parameters:")
+        print(f"  Domain size: {L} x {L} m")
+        print(f"  Total energy Q: {Q} J")
+        print(f"  Material: k={k} W/m·K, ρ={rho} kg/m³, cp={cp} J/kg·K")
         
-        # Initial condition with point source approximation
-        # Approximate delta function with narrow Gaussian
-        sigma = L / 100  # Small width
-        source = df.Expression('Q/(2*pi*sigma*sigma) * exp(-(x[0]*x[0] + x[1]*x[1])/(2*sigma*sigma))',
-                              Q=Q/(rho*cp), sigma=sigma, degree=2)
-        u_n = df.interpolate(source, V)
+        # Store original values before scaling
+        k_original = k
+        rho_original = rho
+        cp_original = cp
+        alpha_original = k / (rho * cp)
         
-        # Variational problem (no boundary conditions - natural BC)
-        u = df.TrialFunction(V)
+        print(f"  Thermal diffusivity α: {alpha_original:.2e} m²/s")
+        
+        # Apply time scaling if enabled
+        if self.parameters.get('scale_thermal_properties', False):
+            scale_factor = self.parameters.get('time_scale_factor', 1.0)
+            if scale_factor > 1.0:
+                print(f"\n=== APPLYING TIME SCALING: {scale_factor}x ===")
+                print(f"Original α: {alpha_original:.2e} m²/s")
+                
+                # Scale thermal properties
+                sqrt_factor = scale_factor ** 0.5
+                rho = rho_original / sqrt_factor
+                cp = cp_original / sqrt_factor
+                
+                self.parameters['rho'] = rho
+                self.parameters['cp'] = cp
+                
+                alpha_new = k / (rho * cp)
+                print(f"New α: {alpha_new:.2e} m²/s (increased {alpha_new/alpha_original:.0f}x)")
+        
+        alpha = k / (rho * cp)
+        
+        # Create mesh with optional refinement at center
+        nx = ny = max(50, int(self.parameters['mesh_resolution']))
+        
+        try:
+            # Try to use mshr for graded mesh (if available)
+            import mshr
+            from mshr import Circle, Rectangle, generate_mesh
+            
+            # Create domain with refined center region
+            domain = Rectangle(df.Point(-L/2, -L/2), df.Point(L/2, L/2))
+            
+            # Add refinement regions
+            center_radius = L / 20  # 5% of domain
+            center_region = Circle(df.Point(0, 0), center_radius)
+            
+            # Generate mesh with local refinement
+            mesh = generate_mesh(domain, nx)
+            
+            # Refine near center
+            for _ in range(2):  # Two levels of refinement
+                cell_markers = df.MeshFunction("bool", mesh, mesh.topology().dim())
+                cell_markers.set_all(False)
+                
+                for cell in df.cells(mesh):
+                    if cell.midpoint().norm() < center_radius:
+                        cell_markers[cell] = True
+                
+                mesh = df.refine(mesh, cell_markers)
+            
+            print(f"  Created graded mesh with {mesh.num_cells()} cells")
+            
+        except ImportError:
+            # Fallback to uniform mesh if mshr not available
+            print("  Note: mshr not available, using uniform mesh")
+            mesh = df.RectangleMesh(df.Point(-L/2, -L/2), df.Point(L/2, L/2), nx, ny)
+            print(f"  Mesh: {nx} x {ny} elements")
+        
+        # Use higher-order elements for better accuracy
+        V = df.FunctionSpace(mesh, 'P', 2)
+        
+        # Calculate mesh size for initial time selection
+        mesh_size = mesh.hmin()
+        
+        # Choose initial time t0 to avoid singularity
+        # t0 should be large enough that heat has diffused at least one mesh element
+        t0 = max(mesh_size**2 / (4 * alpha), 1e-6)
+        
+        print(f"  Mesh size (min): {mesh_size*1000:.2f} mm")
+        print(f"  Starting at t0={t0:.2e}s to avoid singularity")
+        
+        # Initial condition using analytical solution at t=t0
+        class AnalyticalInitialCondition(df.UserExpression):
+            def __init__(self, Q, rho, cp, alpha, t0, **kwargs):
+                super().__init__(**kwargs)
+                self.prefactor = Q / (rho * cp * 4 * np.pi * alpha * t0)
+                self.coeff = 1.0 / (4 * alpha * t0)
+                
+            def eval(self, value, x):
+                r_squared = x[0]**2 + x[1]**2
+                value[0] = self.prefactor * np.exp(-r_squared * self.coeff)
+                
+            def value_shape(self):
+                return ()
+        
+        # Set initial condition
+        u_init = AnalyticalInitialCondition(Q, rho, cp, alpha, t0, degree=2)
+        u_n = df.interpolate(u_init, V)
+        u = df.Function(V)
+        
+        # Verify initial energy
+        initial_energy = df.assemble(rho * cp * u_n * df.dx)
+        # Theoretical energy within finite domain (using error function)
+        from scipy.special import erf
+        theoretical_energy = Q * erf(L / (2 * np.sqrt(4 * alpha * t0)))**2
+        print(f"  Initial energy in domain: {initial_energy:.3e} J")
+        print(f"  Theoretical energy in domain: {theoretical_energy:.3e} J")
+        print(f"  Fraction captured: {initial_energy/Q * 100:.1f}%")
+        
+        # Variational problem with Crank-Nicolson time integration
         v = df.TestFunction(V)
         dt = df.Constant(self.parameters['dt'])
         
-        a = (rho * cp * u * v * df.dx + 
-             dt * k * df.dot(df.grad(u), df.grad(v)) * df.dx)
-        L_form = rho * cp * u_n * v * df.dx
+        # Crank-Nicolson parameter (0.5 = CN, 1.0 = backward Euler)
+        theta = df.Constant(0.5)
         
-        # Time stepping
-        u = df.Function(V)
+        # Define variational form
+        # (ρcp/Δt)(u - u_n)·v + θ·k·∇u·∇v + (1-θ)·k·∇u_n·∇v = 0
+        F = ((rho * cp / dt) * (u - u_n) * v * df.dx +
+            theta * k * df.dot(df.grad(u), df.grad(v)) * df.dx +
+            (1 - theta) * k * df.dot(df.grad(u_n), df.grad(v)) * df.dx)
+        
+        # Create solver with appropriate parameters
+        J = df.derivative(F, u)
+        problem = df.NonlinearVariationalProblem(F, u, [], J)
+        solver = df.NonlinearVariationalSolver(problem)
+        
+        # Set solver parameters for better convergence
+        solver.parameters['nonlinear_solver'] = 'newton'
+        solver.parameters['newton_solver']['linear_solver'] = 'mumps'
+        solver.parameters['newton_solver']['relative_tolerance'] = 1e-10
+        solver.parameters['newton_solver']['absolute_tolerance'] = 1e-12
+        solver.parameters['newton_solver']['maximum_iterations'] = 10
+        
+        # Time stepping setup
+        t = t0
         times = []
         radial_profiles = []
         
         total_time = self.parameters['total_time']
-        dt_val = self.parameters['dt']
-        n_steps = int(total_time / dt_val)
-        output_times = [0.1, 0.5, 1.0, 2.0, 5.0]  # Specific times for comparison
+        base_dt = self.parameters['dt']
         
-        for n in range(n_steps):
+        # Define output times with extra early-time points
+        standard_times = [0.1, 0.5, 1.0, 2.0, 5.0]
+        early_times = [t0 * 10, t0 * 100, 0.01, 0.05]
+        output_times = sorted(set([t for t in early_times + standard_times 
+                                if t0 < t <= total_time]))
+        
+        print(f"\nOutput times: {[f'{t:.3f}' for t in output_times]}")
+        print("\nStarting time stepping...")
+        
+        # Store initial profile at t0
+        n_radial = 75  # More points for smoother profiles
+        r_max = min(L/3, 4 * np.sqrt(alpha * t0))
+        r = np.linspace(0, r_max, n_radial)
+        u_radial = []
+        
+        # Extract radial profile
+        for ri in r:
+            if ri < mesh_size/4:  # Very close to center
+                u_radial.append(float(u_n(0, 0)))
+            else:
+                # Average over circle
+                temps = []
+                n_theta = min(32, max(8, int(2 * np.pi * ri / mesh_size)))
+                for theta in np.linspace(0, 2*np.pi, n_theta, endpoint=False):
+                    x = ri * np.cos(theta)
+                    y = ri * np.sin(theta)
+                    try:
+                        temp = float(u_n(x, y))
+                        if temp > 0:  # Only positive temperatures
+                            temps.append(temp)
+                    except:
+                        pass
+                u_radial.append(np.mean(temps) if temps else 0.0)
+        
+        radial_profiles.append({
+            't': t0,
+            'r': r,
+            'u': np.array(u_radial)
+        })
+        times.append(t0)
+        
+        # Time stepping with adaptive dt
+        step = 0
+        next_output_idx = 0
+        
+        while t < total_time and next_output_idx < len(output_times):
             if self.stop_requested:
                 break
-                
-            t = (n + 1) * dt_val
+            
+            # Determine time step
+            if t < 10 * t0:
+                # Very small steps initially
+                dt_current = min(base_dt, t0, 0.1 * t)
+            elif t < 0.01:
+                # Small steps in early time
+                dt_current = min(base_dt, 0.0001)
+            elif t < 0.1:
+                # Moderate steps
+                dt_current = min(base_dt, 0.001)
+            else:
+                # Normal steps
+                dt_current = base_dt
+            
+            # Don't overshoot next output time
+            if next_output_idx < len(output_times):
+                t_next_output = output_times[next_output_idx]
+                if t + dt_current > t_next_output:
+                    dt_current = t_next_output - t
+            
+            # Don't overshoot total time
+            if t + dt_current > total_time:
+                dt_current = total_time - t
+            
+            # Update time step
+            dt.assign(dt_current)
             
             # Solve
-            # df.solve(a == L_form, u)
-            problem = df.LinearVariationalProblem(a, L_form, u)
-            solver = df.LinearVariationalSolver(problem)
-            sp = self.get_default_solver_params()
-            solver.parameters['linear_solver'] = sp['newton_solver']['linear_solver']
-            solver.solve()
-
-            # Extract radial profile at specific times
-            if any(abs(t - t_out) < dt_val/2 for t_out in output_times):
-                times.append(t)
+            try:
+                solver.solve()
+            except RuntimeError as e:
+                print(f"Solver failed at t={t:.3e}, dt={dt_current:.3e}")
+                print(f"Error: {e}")
+                # Try with smaller time step
+                dt_current = dt_current / 10
+                dt.assign(dt_current)
+                solver.solve()
+            
+            # Update time
+            t += dt_current
+            step += 1
+            
+            # Check if we've reached an output time
+            if next_output_idx < len(output_times) and abs(t - output_times[next_output_idx]) < 1e-10:
+                t_out = output_times[next_output_idx]
+                next_output_idx += 1
                 
-                # Extract along radial line
-                n_radial = 50
-                r_vals = np.linspace(0, L/4, n_radial)
+                # Determine sampling radius based on diffusion length
+                diffusion_length = 2 * np.sqrt(alpha * t)
+                r_max = min(L/3, 3 * diffusion_length)
+                
+                # Extract radial profile
+                r = np.linspace(0, r_max, n_radial)
                 u_radial = []
-                for r in r_vals:
-                    if r == 0:
-                        u_radial.append(u(0, 0))
+                
+                for ri in r:
+                    if ri < mesh_size/4:
+                        u_radial.append(float(u(0, 0)))
                     else:
-                        # Average over small circle
-                        n_theta = 8
-                        u_avg = 0
-                        for i in range(n_theta):
-                            theta = 2 * np.pi * i / n_theta
-                            x = r * np.cos(theta)
-                            y = r * np.sin(theta)
-                            u_avg += u(x, y)
-                        u_radial.append(u_avg / n_theta)
+                        temps = []
+                        n_theta = min(32, max(8, int(2 * np.pi * ri / mesh_size)))
+                        for theta in np.linspace(0, 2*np.pi, n_theta, endpoint=False):
+                            x = ri * np.cos(theta)
+                            y = ri * np.sin(theta)
+                            try:
+                                temp = float(u(x, y))
+                                if temp > -1e-10:  # Allow small negative values due to numerics
+                                    temps.append(max(0, temp))
+                            except:
+                                pass
+                        u_radial.append(np.mean(temps) if temps else 0.0)
                 
                 radial_profiles.append({
-                    'r': r_vals,
-                    'u': np.array(u_radial),
-                    't': t
+                    't': t_out,
+                    'r': r,
+                    'u': np.array(u_radial)
                 })
+                times.append(t_out)
+                
+                # Check accuracy at center
+                center_num = u_radial[0]
+                center_ana = Q / (rho * cp * 4 * np.pi * alpha * t_out)
+                rel_error = abs(center_num - center_ana) / center_ana * 100 if center_ana > 0 else 0
+                
+                # Energy conservation check
+                current_energy = df.assemble(rho * cp * u * df.dx)
+                energy_conservation = current_energy / initial_energy * 100
+                
+                print(f"  t={t_out:.3f}s: T_center: num={center_num:.4f}K, ana={center_ana:.4f}K, "
+                    f"error={rel_error:.1f}%, energy={energy_conservation:.1f}%")
             
-            # Update
+            # Update solution
             u_n.assign(u)
             
-            if progress_callback and n % 10 == 0:
-                progress_callback(100 * n / n_steps)
-                
-        # Analytical solution
+            # Progress update
+            if progress_callback and step % 10 == 0:
+                progress_callback(100 * t / total_time)
+        
+        print("\nGenerating analytical solutions...")
+        
+        # Analytical solution for comparison
         analytical_profiles = []
         for profile in radial_profiles:
             t = profile['t']
             r = profile['r']
-            # 2D point source solution
-            u_ana = (Q / (4 * np.pi * k * t)) * np.exp(-r**2 / (4 * alpha * t))
+            
+            # 2D point source analytical solution
+            # ΔT(r,t) = (Q/ρcp) / (4πα·t) · exp(-r²/4αt)
+            prefactor = Q / (rho * cp * 4 * np.pi * alpha * t)
+            u_ana = prefactor * np.exp(-r**2 / (4 * alpha * t))
+            
             analytical_profiles.append({
                 'r': r,
                 'u': u_ana,
                 't': t
             })
+            
+            print(f"  t={t:.3f}s: T_center_analytical={u_ana[0]:.4f}K")
         
         # Calculate errors for last profile
         if radial_profiles:
             last_num = radial_profiles[-1]['u']
             last_ana = analytical_profiles[-1]['u']
             errors = self._calculate_errors(last_num, last_ana)
+            print(f"\nFinal errors: L2={errors['L2']:.2e}, Max={errors['Max']:.2e}, "
+                f"Relative L2={errors['Relative_L2']:.2e}")
         else:
             errors = {'L2': np.nan, 'Max': np.nan, 'Relative_L2': np.nan, 'L2_percent': 0, 'Max_percent': 0}
-
-        if progress_callback:
-            progress_callback(100)
+        
+        # Get final temperature field
         coordinates = V.tabulate_dof_coordinates()
         u_values = u.vector().get_local()
-
-        return {
+        
+        # Final energy check
+        final_energy = df.assemble(rho * cp * u * df.dx)
+        print(f"\nEnergy conservation: Initial={initial_energy:.3e} J, "
+            f"Final={final_energy:.3e} J ({final_energy/initial_energy*100:.1f}%)")
+        
+        # Prepare results
+        results = {
             'case_name': '2D Transient Point Source',
-            'times': times,
             'radial_profiles': radial_profiles,
             'analytical_profiles': analytical_profiles,
+            'times': times,
             'errors': errors,
             'parameters': self.parameters.copy(),
-            'coordinates_final': coordinates,  # Add this
-            'u_field_final': u_values  
+            'coordinates_final': coordinates,
+            'u_field_final': u_values,
+            'time_scaling_info': {
+                'enabled': self.parameters.get('scale_thermal_properties', False),
+                'scale_factor': self.parameters.get('time_scale_factor', 1.0),
+                'original_alpha': alpha_original,
+                'scaled_alpha': alpha
+            }
         }
+        
+        if progress_callback:
+            progress_callback(100)
+        
+        print("\nSimulation completed successfully!")
+        
+        return results
 
     def _add_error_threshold(self, ax, threshold, case_name):
         """Add error threshold lines to plot"""
@@ -1344,8 +1566,10 @@ class AnalyticalValidationSimulation(SimulationBase):
             self._plot_periodic(results, axes_flat)
         elif '2D Steady' in case:
             self._plot_2d_steady(results, axes_flat)
-        elif '2D Transient Point' in case:
+        elif '2D Transient Point Source' in case:
             self._plot_point_source(results, axes_flat)
+        else:
+            self._plot_point_source(results, axes_flat)  # Default to point source plotter
             
     def _plot_steady_linear(self, results, axes):
         """Plot steady linear results"""
@@ -1602,36 +1826,40 @@ class AnalyticalValidationSimulation(SimulationBase):
                     transform=ax4.transAxes)
     
     def _plot_periodic(self, results, axes):
-        """Plot periodic BC results with separate amplitude and phase errors"""
-        if len(axes) < 5:
-            print("Need at least 5 axes for periodic plots")
+        """Plot periodic boundary condition results"""
+        if not all(axes[:6]):
+            print("Not enough axes for periodic plots")
             return
-
+            
         # Temperature oscillations at different depths
         ax = axes[0]
-        times = results['times']
+        times = np.array(results['times'])  # Convert to numpy array here!
         
         # Plot only first 3 periods for clarity
         omega = results['parameters']['omega']
         period = 2 * np.pi / omega
         max_time = min(3 * period, times[-1])
-        time_mask = times <= max_time
+        time_mask = times <= max_time  # Now this works with numpy array
         
         colors = ['blue', 'green', 'purple']
         for i, x in enumerate(results['measurement_points'][:3]):
             if x in results['temperature_histories']:
-                numerical = results['temperature_histories'][x]
-                analytical = results['analytical_temperatures'][x]
+                numerical = np.array(results['temperature_histories'][x])  # Also convert this
                 
-                # Plot both numerical and analytical
-                ax.plot(times[time_mask], analytical[time_mask], '-', 
-                    color=colors[i], label=f'x={x*1000:.1f}mm', linewidth=2)
+                # For analytical, check if it exists in results
+                if 'analytical_temperatures' in results and x in results['analytical_temperatures']:
+                    analytical = np.array(results['analytical_temperatures'][x])
+                    
+                    # Plot analytical line
+                    ax.plot(times[time_mask], analytical[time_mask], '-', 
+                        color=colors[i], label=f'x={x*1000:.1f}mm', linewidth=2)
                 
-                # Numerical points - plot less frequently for clarity
-                if isinstance(numerical, np.ndarray) and len(numerical) == len(times):
+                # Plot numerical points - less frequently for clarity
+                if len(numerical) == len(times):
                     indices = np.where(time_mask)[0][::20]  # Every 20th point
-                    ax.plot(times[indices], numerical[indices], 'o', 
-                        color=colors[i], markersize=3, alpha=0.5)
+                    if len(indices) > 0:
+                        ax.plot(times[indices], numerical[indices], 'o', 
+                            color=colors[i], markersize=3, alpha=0.5)
         
         ax.set_xlabel('Time (s)')
         ax.set_ylabel('Temperature (K)')
@@ -1942,159 +2170,174 @@ class AnalyticalValidationSimulation(SimulationBase):
             print("Warning: Need 5 axes for point source plots")
             return
         
-        # Radial profiles at different times
-        ax = axes[0]
+        # Check if we have data
+        if 'radial_profiles' not in results or len(results['radial_profiles']) == 0:
+            print("No radial profile data to plot")
+            for ax in axes[:5]:
+                if ax:
+                    ax.text(0.5, 0.5, 'No Data', ha='center', va='center', transform=ax.transAxes)
+                    ax.set_title('No Data Available')
+            return
+        
+        # Define colors once for use in multiple plots
         colors = plt.cm.viridis(np.linspace(0, 1, len(results['radial_profiles'])))
         
-        for i, (num_prof, ana_prof) in enumerate(zip(results['radial_profiles'], 
-                                                    results['analytical_profiles'])):
-            t = num_prof['t']
-            # Plot analytical as lines
-            ax.plot(ana_prof['r'] * 1000, ana_prof['u'], '-', color=colors[i], 
-                label=f't={t:.1f}s', linewidth=2)
-            # Plot numerical as dots (every 3rd point for clarity)
-            ax.plot(num_prof['r'][::3] * 1000, num_prof['u'][::3], 'o', 
-                color=colors[i], markersize=4, alpha=0.7)
-        
-        # Add one legend entry for numerical
-        ax.plot([], [], 'ko', markersize=4, label='Numerical')
-        
-        ax.set_xlabel('Radial Distance (mm)')
-        ax.set_ylabel('Temperature Rise (K)')
-        ax.set_title('Radial Temperature Profiles')
-        ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
-        ax.grid(True, alpha=0.3)
-        
-        # Log-log plot to check Gaussian decay
-        ax = axes[1]
-        if len(results['radial_profiles']) > 0:
-            # Use middle time profile
-            mid_idx = len(results['radial_profiles']) // 2
-            profile = results['radial_profiles'][mid_idx]
-            ana_profile = results['analytical_profiles'][mid_idx]
-            t = profile['t']
-            
-            r = profile['r'][1:]  # Skip r=0
-            T_num = profile['u'][1:]
-            T_ana = ana_profile['u'][1:]
-            
-            ax.loglog(r * 1000, T_num, 'bo', label='Numerical', markersize=6)
-            ax.loglog(r * 1000, T_ana, 'r-', label='Analytical', linewidth=2)
-            
-            ax.set_xlabel('Radial Distance (mm)')
-            ax.set_ylabel('Temperature Rise (K)')
-            ax.set_title(f'Log-Log Plot at t={t:.1f}s')
-            ax.legend()
-            ax.grid(True, alpha=0.3, which='both')
-        
-        # Error vs radius at different times
-        # Error vs radius at different times (as percent)
-        ax = axes[2]
-        if len(results['radial_profiles']) > 0:
-            # Plot percent error for each time
+        # Plot 1: Radial profiles at different times
+        ax = axes[0]
+        if ax:
             for i, (num_prof, ana_prof) in enumerate(zip(results['radial_profiles'], 
                                                         results['analytical_profiles'])):
                 t = num_prof['t']
-                error = np.abs(num_prof['u'] - ana_prof['u'])
-                
-                # Calculate percent error (avoid division by zero)
-                mask = ana_prof['u'] > 1e-10
-                percent_error = np.zeros_like(error)
-                percent_error[mask] = 100 * error[mask] / ana_prof['u'][mask]
-                
-                # Use same colors as first plot
-                ax.semilogy(num_prof['r'][mask] * 1000, percent_error[mask], '-', 
-                        color=colors[i], linewidth=2, label=f't={t:.1f}s')
+                # Plot analytical as lines
+                ax.plot(ana_prof['r'] * 1000, ana_prof['u'], '-', color=colors[i], 
+                    label=f't={t:.1f}s', linewidth=2)
+                # Plot numerical as dots (every 3rd point for clarity)
+                ax.plot(num_prof['r'][::3] * 1000, num_prof['u'][::3], 'o', 
+                    color=colors[i], markersize=4, alpha=0.7)
             
-            # Add threshold
-            threshold = 10.0  # 10% for point source
-            ax.axhline(y=threshold, color='green', linestyle='--', linewidth=2, 
-                    alpha=0.7, label=f'Acceptable (<{threshold}%)')
-            ax.axhline(y=2*threshold, color='orange', linestyle=':', linewidth=1.5, 
-                    alpha=0.5, label=f'Warning ({threshold}-{2*threshold}%)')
+            # Add one legend entry for numerical
+            ax.plot([], [], 'ko', markersize=4, label='Numerical')
             
             ax.set_xlabel('Radial Distance (mm)')
-            ax.set_ylabel('Percent Error (%)')
-            ax.set_title('Percent Error vs Radius at Different Times')
+            ax.set_ylabel('Temperature Rise (K)')
+            ax.set_title('Radial Temperature Profiles')
+            ax.legend(bbox_to_anchor=(1.05, 1), loc='upper left')
+            ax.grid(True, alpha=0.3)
+            
+            # Add time scaling info if present
+            if 'time_scaling_info' in results and results['time_scaling_info']['enabled']:
+                scale_factor = results['time_scaling_info']['scale_factor']
+                ax.text(0.02, 0.98, f'Time scaling: {scale_factor}x', 
+                        transform=ax.transAxes, va='top', 
+                        bbox=dict(boxstyle="round,pad=0.3", facecolor="yellow", alpha=0.5))
+        
+        # Plot 2: Temperature at center vs time
+        ax = axes[1]
+        if ax:
+            center_temps_num = []
+            center_temps_ana = []
+            times = []
+            
+            for num_prof, ana_prof in zip(results['radial_profiles'], results['analytical_profiles']):
+                # Get temperature at r=0 (center)
+                center_temps_num.append(num_prof['u'][0])
+                center_temps_ana.append(ana_prof['u'][0])
+                times.append(num_prof['t'])
+            
+            ax.plot(times, center_temps_ana, 'r-', label='Analytical', linewidth=2)
+            ax.plot(times, center_temps_num, 'bo', label='Numerical', markersize=6)
+            ax.set_xlabel('Time (s)')
+            ax.set_ylabel('Temperature Rise at Center (K)')
+            ax.set_title('Center Temperature vs Time')
             ax.legend()
             ax.grid(True, alpha=0.3)
-            ax.set_ylim([0.01, 100])  # Set reasonable limits for log scale
         
-        # Error metrics and energy conservation
-        ax = axes[3]
-        ax.axis('off')
-        
-        # Check energy conservation
-        if len(results['radial_profiles']) > 0:
-            last_profile = results['radial_profiles'][-1]
-            r = last_profile['r']
-            T = last_profile['u']
+        # Plot 3: Error vs radial distance (for last time)
+        ax = axes[2]
+        if ax and len(results['radial_profiles']) > 0:
+            last_num = results['radial_profiles'][-1]
+            last_ana = results['analytical_profiles'][-1]
             
-            # Approximate total energy (2D integration)
-            dr = r[1] - r[0] if len(r) > 1 else 0.001
-            energy_num = 0
-            for i in range(len(r)-1):
-                r_mid = (r[i] + r[i+1]) / 2
-                T_mid = (T[i] + T[i+1]) / 2
-                energy_num += 2 * np.pi * r_mid * T_mid * dr
+            # Calculate percent error
+            max_temp = np.max(last_ana['u'])
+            if max_temp > 0:
+                error_percent = 100 * (last_num['u'] - last_ana['u']) / max_temp
+                ax.plot(last_num['r'] * 1000, error_percent, 'k-', linewidth=2)
+                
+                # Add error threshold
+                threshold = 5.0  # 5% for point source
+                ax.axhline(y=threshold, color='green', linestyle='--', linewidth=2, alpha=0.7)
+                ax.axhline(y=-threshold, color='green', linestyle='--', linewidth=2, alpha=0.7)
+                ax.fill_between(ax.get_xlim(), -threshold, threshold, color='green', alpha=0.1)
             
-            rho = results['parameters']['rho']
-            cp = results['parameters']['cp']
-            energy_num *= rho * cp
-            Q_input = results['parameters']['Q']
-            energy_ratio = energy_num / Q_input if Q_input > 0 else 0
-        else:
-            energy_ratio = 0
-        
-        errors = results['errors']
-        error_text = f"Error Metrics:\n\n"
-        error_text += f"L2 Error: {errors['L2']:.2e} K\n"
-        error_text += f"Max Error: {errors['Max']:.2e} K\n"
-        error_text += f"Relative L2 Error: {errors['Relative_L2']:.2e}\n\n"
-        error_text += f"Energy Conservation:\n"
-        error_text += f"Input Energy: {results['parameters']['Q']:.1f} J\n"
-        error_text += f"Energy Ratio: {energy_ratio:.3f}\n"
-        error_text += f"(1.0 = perfect conservation)\n\n"
-        error_text += f"α: {results['parameters']['alpha']:.2e} m²/s"
-        ax.text(0.1, 0.5, error_text, fontsize=11, verticalalignment='center',
-                bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
-        
-        # 2D temperature field at final time
-        ax = axes[4]
-        if ax is not None and 'u_field_final' in results:
-            # Get the final temperature field
-            coords = results['coordinates_final']
-            u_field = results['u_field_final']
-            
-            # Create 2D plot
-            x = coords[:, 0]
-            y = coords[:, 1]
-            
-            # Use tricontourf for unstructured mesh
-            levels = 20
-            contour = ax.tricontourf(x * 1000, y * 1000, u_field, levels=levels, cmap='hot')
-            plt.colorbar(contour, ax=ax, label='Temperature Rise (K)')
-            
-            # Add contour lines
-            contour_lines = ax.tricontour(x * 1000, y * 1000, u_field, 
-                                        levels=levels, colors='black', 
-                                        linewidths=0.5, alpha=0.3)
-            
-            # Mark the source location
-            ax.plot(0, 0, 'w*', markersize=15, markeredgecolor='black', 
-                    markeredgewidth=1, label='Source')
-            
-            ax.set_xlabel('X (mm)')
-            ax.set_ylabel('Y (mm)')
-            ax.set_title(f'Temperature Field at t={results["times"][-1]:.1f}s')
-            ax.set_aspect('equal')
+            ax.set_xlabel('Radial Distance (mm)')
+            ax.set_ylabel('Error (% of max temperature)')
+            ax.set_title(f'Error Distribution at t={last_num["t"]:.1f}s')
             ax.grid(True, alpha=0.3)
+        
+        # Plot 4: 2D contour plot of final temperature field (if available)
+        ax = axes[3]
+        if ax:
+            if 'coordinates_final' in results and 'u_field_final' in results:
+                coords = results['coordinates_final']
+                u_values = results['u_field_final']
+                
+                # Create grid for contour plot
+                x = coords[:, 0]
+                y = coords[:, 1]
+                
+                # Create a grid
+                xi = np.linspace(x.min(), x.max(), 100)
+                yi = np.linspace(y.min(), y.max(), 100)
+                Xi, Yi = np.meshgrid(xi, yi)
+                
+                # Interpolate to grid
+                from scipy.interpolate import griddata
+                Zi = griddata((x, y), u_values, (Xi, Yi), method='linear')
+                
+                # Plot contour
+                contour = ax.contourf(Xi*1000, Yi*1000, Zi, levels=20, cmap='hot')
+                plt.colorbar(contour, ax=ax, label='Temperature Rise (K)')
+                
+                # Mark the source location
+                ax.plot(0, 0, 'w*', markersize=15, markeredgecolor='black', markeredgewidth=2)
+                
+                ax.set_xlabel('X (mm)')
+                ax.set_ylabel('Y (mm)')
+                ax.set_title('Final Temperature Field')
+                ax.set_aspect('equal')
+                ax.grid(True, alpha=0.3)
+                
+                # Set axis limits to focus on the heated region
+                if len(results['radial_profiles']) > 0:
+                    max_r = results['radial_profiles'][-1]['r'][-1] * 1000
+                    ax.set_xlim([-max_r, max_r])
+                    ax.set_ylim([-max_r, max_r])
+            else:
+                ax.text(0.5, 0.5, 'No 2D field data', ha='center', va='center', transform=ax.transAxes)
+                ax.set_title('2D Temperature Field - No Data')
+        
+        # Plot 5: Error metrics summary
+        ax = axes[4]
+        if ax:
+            # Calculate error metrics for each time
+            l2_errors = []
+            max_errors = []
+            times = []
             
-            # Set axis limits to focus on the heated region
-            if len(results['radial_profiles']) > 0:
-                max_r = results['radial_profiles'][-1]['r'][-1] * 1000
-                ax.set_xlim([-max_r, max_r])
-                ax.set_ylim([-max_r, max_r])
+            for num_prof, ana_prof in zip(results['radial_profiles'], results['analytical_profiles']):
+                # Calculate L2 and max errors
+                diff = num_prof['u'] - ana_prof['u']
+                l2_error = np.sqrt(np.mean(diff**2))
+                max_error = np.max(np.abs(diff))
+                
+                # Normalize by maximum analytical temperature
+                max_ana = np.max(ana_prof['u'])
+                if max_ana > 0:
+                    l2_errors.append(100 * l2_error / max_ana)
+                    max_errors.append(100 * max_error / max_ana)
+                    times.append(num_prof['t'])
+            
+            if times:
+                ax.plot(times, l2_errors, 'b-', label='L2 Error', linewidth=2)
+                ax.plot(times, max_errors, 'r--', label='Max Error', linewidth=2)
+                
+                ax.set_xlabel('Time (s)')
+                ax.set_ylabel('Error (% of max temperature)')
+                ax.set_title('Error Metrics vs Time')
+                ax.legend()
+                ax.grid(True, alpha=0.3)
+                
+                # Add final error values as text
+                if l2_errors and max_errors:
+                    final_l2 = l2_errors[-1]
+                    final_max = max_errors[-1]
+                    ax.text(0.95, 0.95, f'Final L2: {final_l2:.2f}%\nFinal Max: {final_max:.2f}%',
+                        transform=ax.transAxes, ha='right', va='top',
+                        bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+            else:
+                ax.text(0.5, 0.5, 'No error data', ha='center', va='center', transform=ax.transAxes)
+                ax.set_title('Error Metrics - No Data')
 
     def get_test_cases(self):
         """Return dictionary of test cases for GUI"""

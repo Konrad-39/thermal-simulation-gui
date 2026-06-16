@@ -45,7 +45,8 @@ class ThermalSimulationGUI:
         self.simulation_running = False
         self.simulation_thread = None
         self.results = None
-        
+        self.profile_segments = []  # Initialize profile segments list
+
         # Add these timer variables:
         self.start_time = None
         self.timer_var = tk.StringVar(value="00:00:00")
@@ -95,6 +96,10 @@ class ThermalSimulationGUI:
         ttk.Radiobutton(type_frame, text="Laser Heating", 
                     variable=self.sim_type_var, value="laser_heating",
                     command=self.on_sim_type_change).pack(anchor='w', padx=5, pady=2)
+        
+        ttk.Radiobutton(type_frame, text="Beam Temperature BC", 
+                variable=self.sim_type_var, value="beam_temp_bc",
+                command=self.on_sim_type_change).pack(anchor='w', padx=5, pady=2)
         
         ttk.Radiobutton(type_frame, text="Solver Validation", 
                variable=self.sim_type_var, value="validation",
@@ -420,7 +425,7 @@ class ThermalSimulationGUI:
             ("Cells across beam", "cells_across_beam", 4),
             ("Z-resolution (μm)", "z_resolution_microns", 1.0),
             ("Use graded mesh", "use_graded_mesh", True),
-            ("Max edge cell size factor", "edge_cell_factor", 10.0),
+            ("Max edge cell size factor", "edge_cell_factor", 1000.0),
         ]
         
         row_offset = len(geometry_params) + 1
@@ -648,6 +653,8 @@ class ThermalSimulationGUI:
                     entry = ttk.Entry(self.boundary_frame, textvariable=var, width=15)
                     entry.grid(row=i, column=1, padx=5, pady=5)
                 self.param_vars[key] = var
+        elif sim_type == "beam_temp_bc":
+            self.create_beam_temp_bc_params()
 
         # When creating the validation case dropdown
         elif sim_type == "validation":
@@ -737,10 +744,54 @@ class ThermalSimulationGUI:
                     ttk.Label(self.boundary_frame, text=label).grid(
                         row=row_offset + i, column=0, sticky='w', padx=5, pady=2)
                     
-                    var = tk.DoubleVar(value=default)
+                    if key == "output_interval":
+                        var = tk.IntVar(value=default)
+                    else:
+                        var = tk.DoubleVar(value=default)
                     entry = ttk.Entry(self.boundary_frame, textvariable=var, width=15)
                     entry.grid(row=row_offset + i, column=1, padx=5, pady=2)
                     self.param_vars[key] = var
+                
+                # Add time scaling parameters ONLY for point_source_2d
+                if selected_id == 'point_source_2d':
+                    # Add separator
+                    row_offset += len(common_params)
+                    separator = ttk.Separator(self.boundary_frame, orient='horizontal')
+                    separator.grid(row=row_offset, column=0, columnspan=2, sticky='ew', padx=5, pady=5)
+                    
+                    # Add time scaling section
+                    row_offset += 1
+                    ttk.Label(self.boundary_frame, text="Time Scaling", 
+                            font=('TkDefaultFont', 9, 'bold')).grid(
+                                row=row_offset, column=0, columnspan=2, sticky='w', padx=5, pady=(5,2))
+                    
+                    time_scale_params = [
+                        ("Enable Time Scaling", "scale_thermal_properties", False, 'bool'),
+                        ("Time Scale Factor", "time_scale_factor", 1.0, 'float'),
+                    ]
+                    
+                    row_offset += 1
+                    for i, param_info in enumerate(time_scale_params):
+                        label, key, default, param_type = param_info
+                        ttk.Label(self.boundary_frame, text=label).grid(
+                            row=row_offset + i, column=0, sticky='w', padx=5, pady=2)
+                        
+                        if param_type == 'bool':
+                            var = tk.BooleanVar(value=default)
+                            widget = ttk.Checkbutton(self.boundary_frame, variable=var)
+                        else:
+                            var = tk.DoubleVar(value=default)
+                            widget = ttk.Entry(self.boundary_frame, textvariable=var, width=15)
+                        
+                        widget.grid(row=row_offset + i, column=1, padx=5, pady=2)
+                        self.param_vars[key] = var
+                        
+                        # Add help text for time scale factor
+                        if key == "time_scale_factor":
+                            help_text = ttk.Label(self.boundary_frame, 
+                                                text="(e.g., 100 = 100x faster)", 
+                                                font=('TkDefaultFont', 8, 'italic'))
+                            help_text.grid(row=row_offset + i, column=2, sticky='w', padx=5)
             
             # Bind the update function to test case selection
             test_case_combo.bind('<<ComboboxSelected>>', update_validation_params)
@@ -755,6 +806,7 @@ class ThermalSimulationGUI:
                 ("Peak Laser Power (W)", "peak_laser_power", 300.0),
                 ("Beam Radius (m)", "beam_radius", 0.0005),
                 ("Absorptivity", "absorptivity", 0.9),
+                ("Laser Profile", "laser_profile", "uniform"),  # NEW
                 ("Laser X Position (m)", "laser_x_position", None),  # None will use center
                 ("Laser Y Position (m)", "laser_y_position", None), 
             ]
@@ -848,6 +900,415 @@ class ThermalSimulationGUI:
             
             self.param_vars['power_file'] = self.power_file_var
 
+    def create_beam_temp_bc_params(self):
+        """Create parameters for beam temperature BC simulation"""
+        # Basic beam parameters
+        beam_params = [
+            ("Beam Radius (m)", "beam_radius", 0.00025),
+            ("Beam X Position (m)", "beam_x_position", "center"),
+            ("Beam Y Position (m)", "beam_y_position", "center"),
+            ("Initial Temperature (K)", "initial_temperature", 298.0),
+        ]
+        
+        for i, (label, key, default) in enumerate(beam_params):
+            ttk.Label(self.boundary_frame, text=label).grid(row=i, column=0, sticky='w', padx=5, pady=5)
+            
+            if "position" in key:
+                var = tk.StringVar(value="center" if default == "center" else str(default))
+            else:
+                var = tk.DoubleVar(value=default)
+            
+            entry = ttk.Entry(self.boundary_frame, textvariable=var, width=15)
+            entry.grid(row=i, column=1, padx=5, pady=5)
+            self.param_vars[key] = var
+        
+        # Profile type selection
+        row = len(beam_params)
+        ttk.Label(self.boundary_frame, text="Temperature Profile").grid(row=row, column=0, sticky='w', padx=5, pady=5)
+        
+        self.temp_profile_var = tk.StringVar(value="programmable")
+        profile_combo = ttk.Combobox(self.boundary_frame, textvariable=self.temp_profile_var,
+                                    values=["constant", "programmable", "from_file"], 
+                                    state="readonly", width=15)
+        profile_combo.grid(row=row, column=1, padx=5, pady=5)
+        profile_combo.bind('<<ComboboxSelected>>', self.on_temp_profile_change)
+        
+        # Create frame for profile-specific controls
+        self.profile_frame = ttk.Frame(self.boundary_frame)
+        self.profile_frame.grid(row=row+1, column=0, columnspan=3, sticky='ew', padx=5, pady=5)
+        
+        # Initialize with programmable profile
+        self.create_programmable_profile_ui()
+
+    def create_programmable_profile_ui(self):
+        """Create UI for programmable temperature profile"""
+        # Clear existing widgets
+        for widget in self.profile_frame.winfo_children():
+            widget.destroy()
+        
+        # Create profile builder frame
+        builder_frame = ttk.LabelFrame(self.profile_frame, text="Temperature Profile Builder")
+        builder_frame.pack(fill='both', expand=True, padx=5, pady=5)
+        
+        # Headers
+        headers = ["Step", "Target Temp (K)", "Ramp Rate (K/s)", "Hold Time (s)", "Actions"]
+        for i, header in enumerate(headers):
+            ttk.Label(builder_frame, text=header, font=('TkDefaultFont', 9, 'bold')).grid(
+                row=0, column=i, padx=5, pady=5, sticky='w')
+        
+        # Storage for profile segments
+        self.profile_segments = []
+        self.profile_widgets = []
+        
+        # Frame for segment rows
+        self.segments_frame = ttk.Frame(builder_frame)
+        self.segments_frame.grid(row=1, column=0, columnspan=5, sticky='ew', padx=5, pady=5)
+        
+        # Add initial segment
+        self.add_profile_segment()
+        
+        # Control buttons
+        button_frame = ttk.Frame(builder_frame)
+        button_frame.grid(row=2, column=0, columnspan=5, pady=10)
+        
+        ttk.Button(button_frame, text="Add Step", 
+                command=self.add_profile_segment).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Remove Last", 
+                command=self.remove_last_segment).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Clear All", 
+                command=self.clear_all_segments).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Preview Profile", 
+                command=self.preview_temperature_profile).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Save Profile", 
+                command=self.save_temperature_profile).pack(side='left', padx=5)
+        ttk.Button(button_frame, text="Load Profile", 
+                command=self.load_temperature_profile).pack(side='left', padx=5)
+        
+        # Info label
+        self.profile_info_label = ttk.Label(builder_frame, text="Total time: 0.0 s", 
+                                        font=('TkDefaultFont', 9, 'italic'))
+        self.profile_info_label.grid(row=3, column=0, columnspan=5, pady=5)
+
+    def add_profile_segment(self):
+        """Add a new temperature profile segment"""
+        row = len(self.profile_segments)
+        
+        # Step number
+        ttk.Label(self.segments_frame, text=f"{row + 1}").grid(
+            row=row, column=0, padx=5, pady=2)
+        
+        # Target temperature
+        temp_var = tk.DoubleVar(value=500.0 + row * 100)  # Default increments
+        temp_entry = ttk.Entry(self.segments_frame, textvariable=temp_var, width=10)
+        temp_entry.grid(row=row, column=1, padx=5, pady=2)
+        
+        # Ramp rate
+        ramp_var = tk.DoubleVar(value=10.0)  # Default 10 K/s
+        ramp_entry = ttk.Entry(self.segments_frame, textvariable=ramp_var, width=10)
+        ramp_entry.grid(row=row, column=2, padx=5, pady=2)
+        
+        # Hold time
+        hold_var = tk.DoubleVar(value=5.0)  # Default 5 s hold
+        hold_entry = ttk.Entry(self.segments_frame, textvariable=hold_var, width=10)
+        hold_entry.grid(row=row, column=3, padx=5, pady=2)
+        
+        # Remove button for this row
+        remove_btn = ttk.Button(self.segments_frame, text="X", width=3,
+                            command=lambda r=row: self.remove_segment(r))
+        remove_btn.grid(row=row, column=4, padx=5, pady=2)
+        
+        # Store references
+        segment_data = {
+            'temp_var': temp_var,
+            'ramp_var': ramp_var,
+            'hold_var': hold_var,
+            'widgets': [temp_entry, ramp_entry, hold_entry, remove_btn]
+        }
+        self.profile_segments.append(segment_data)
+        
+        # Update profile info
+        self.update_profile_info()
+        
+        # Bind changes to update info
+        for var in [temp_var, ramp_var, hold_var]:
+            var.trace('w', lambda *args: self.update_profile_info())
+
+    def remove_segment(self, index):
+        """Remove a specific segment"""
+        if index < len(self.profile_segments):
+            # Remove widgets
+            segment = self.profile_segments[index]
+            for widget in segment['widgets']:
+                widget.destroy()
+            
+            # Remove from list
+            self.profile_segments.pop(index)
+            
+            # Rebuild the display
+            self.rebuild_segments_display()
+
+    def remove_last_segment(self):
+        """Remove the last segment"""
+        if self.profile_segments:
+            self.remove_segment(len(self.profile_segments) - 1)
+
+    def clear_all_segments(self):
+        """Clear all segments"""
+        for segment in self.profile_segments:
+            for widget in segment['widgets']:
+                widget.destroy()
+        self.profile_segments.clear()
+        self.update_profile_info()
+
+    def rebuild_segments_display(self):
+        """Rebuild the segments display after removal"""
+        # Store current values
+        values = []
+        for segment in self.profile_segments:
+            values.append({
+                'temp': segment['temp_var'].get(),
+                'ramp': segment['ramp_var'].get(),
+                'hold': segment['hold_var'].get()
+            })
+        
+        # Clear all
+        self.clear_all_segments()
+        
+        # Recreate with stored values
+        for val in values:
+            self.add_profile_segment()
+            # Set values
+            segment = self.profile_segments[-1]
+            segment['temp_var'].set(val['temp'])
+            segment['ramp_var'].set(val['ramp'])
+            segment['hold_var'].set(val['hold'])
+
+    def update_profile_info(self):
+        """Update profile information display"""
+        try:
+            # Calculate total time
+            total_time = 0
+            current_temp = self.param_vars.get('initial_temperature', tk.DoubleVar(value=298.0)).get()
+            
+            for segment in self.profile_segments:
+                target_temp = segment['temp_var'].get()
+                ramp_rate = segment['ramp_var'].get()
+                hold_time = segment['hold_var'].get()
+                
+                # Ramp time
+                if ramp_rate > 0:
+                    ramp_time = abs(target_temp - current_temp) / ramp_rate
+                    total_time += ramp_time
+                
+                # Hold time
+                total_time += hold_time
+                current_temp = target_temp
+            
+            self.profile_info_label.config(text=f"Total time: {total_time:.1f} s")
+            
+            # Update total_time parameter if it exists
+            if 'total_time' in self.param_vars:
+                self.param_vars['total_time'].set(total_time)
+                
+        except:
+            pass  # Ignore errors during updates
+
+    def preview_temperature_profile(self):
+        """Preview the temperature profile"""
+        try:
+            # Build profile
+            from simulation.beam_temp_bc import TemperatureProfileBuilder
+            
+            initial_temp = self.param_vars.get('initial_temperature', tk.DoubleVar(value=298.0)).get()
+            builder = TemperatureProfileBuilder(initial_temp)
+            
+            for segment in self.profile_segments:
+                builder.add_segment(
+                    segment['temp_var'].get(),
+                    segment['ramp_var'].get(),
+                    segment['hold_var'].get()
+                )
+            
+            times, temps = builder.build_profile()
+            
+            # Create preview window
+            preview_window = tk.Toplevel(self.root)
+            preview_window.title("Temperature Profile Preview")
+            preview_window.geometry("800x600")
+            
+            # Create matplotlib figure
+            import matplotlib.pyplot as plt
+            from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+            
+            fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(8, 6))
+            
+            # Temperature vs time
+            ax1.plot(times, temps, 'r-', linewidth=2, marker='o', markersize=4)
+            ax1.set_xlabel('Time (s)')
+            ax1.set_ylabel('Temperature (K)')
+            ax1.set_title('Temperature Profile')
+            ax1.grid(True, alpha=0.3)
+            
+            # Add annotations for segments
+            for i, segment in enumerate(self.profile_segments):
+                target = segment['temp_var'].get()
+                # Find the time when this temperature is reached
+                idx = np.where(temps == target)[0]
+                if len(idx) > 0:
+                    t = times[idx[0]]
+                    ax1.annotate(f'Step {i+1}', xy=(t, target), 
+                            xytext=(t, target + 50),
+                            arrowprops=dict(arrowstyle='->'))
+            
+            # Heating/cooling rate vs time
+            if len(times) > 1:
+                rates = np.diff(temps) / np.diff(times)
+                time_centers = (times[:-1] + times[1:]) / 2
+                ax2.plot(time_centers, rates, 'b-', linewidth=2)
+                ax2.axhline(y=0, color='k', linestyle='--', alpha=0.5)
+                ax2.set_xlabel('Time (s)')
+                ax2.set_ylabel('Rate (K/s)')
+                ax2.set_title('Heating/Cooling Rate')
+                ax2.grid(True, alpha=0.3)
+            
+            plt.tight_layout()
+            
+            # Embed in tkinter
+            canvas = FigureCanvasTkAgg(fig, preview_window)
+            canvas.draw()
+            canvas.get_tk_widget().pack(fill='both', expand=True)
+            
+            # Add close button
+            ttk.Button(preview_window, text="Close", 
+                    command=preview_window.destroy).pack(pady=5)
+            
+        except Exception as e:
+            messagebox.showerror("Preview Error", f"Error creating preview: {e}")
+
+    def save_temperature_profile(self):
+        """Save temperature profile to file"""
+        try:
+            filename = filedialog.asksaveasfilename(
+                defaultextension=".json",
+                filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+            )
+            
+            if filename:
+                profile_data = {
+                    'initial_temperature': self.param_vars.get('initial_temperature', tk.DoubleVar(value=298.0)).get(),
+                    'segments': []
+                }
+                
+                for segment in self.profile_segments:
+                    profile_data['segments'].append({
+                        'target_temp': segment['temp_var'].get(),
+                        'ramp_rate': segment['ramp_var'].get(),
+                        'hold_time': segment['hold_var'].get()
+                    })
+                
+                with open(filename, 'w') as f:
+                    json.dump(profile_data, f, indent=2)
+                
+                messagebox.showinfo("Success", "Temperature profile saved successfully")
+                
+        except Exception as e:
+            messagebox.showerror("Save Error", f"Error saving profile: {e}")
+
+    def load_temperature_profile(self):
+        """Load temperature profile from file"""
+        try:
+            filename = filedialog.askopenfilename(
+                filetypes=[("JSON files", "*.json"), ("All files", "*.*")]
+            )
+            
+            if filename:
+                with open(filename, 'r') as f:
+                    profile_data = json.load(f)
+                
+                # Clear existing segments
+                self.clear_all_segments()
+                
+                # Set initial temperature
+                if 'initial_temperature' in profile_data:
+                    self.param_vars['initial_temperature'].set(profile_data['initial_temperature'])
+                
+                # Add segments
+                for segment_data in profile_data['segments']:
+                    self.add_profile_segment()
+                    segment = self.profile_segments[-1]
+                    segment['temp_var'].set(segment_data['target_temp'])
+                    segment['ramp_var'].set(segment_data['ramp_rate'])
+                    segment['hold_var'].set(segment_data['hold_time'])
+                
+                messagebox.showinfo("Success", "Temperature profile loaded successfully")
+                
+        except Exception as e:
+            messagebox.showerror("Load Error", f"Error loading profile: {e}")
+
+    def on_temp_profile_change(self, event=None):
+        """Handle temperature profile type change"""
+        profile_type = self.temp_profile_var.get()
+        
+        # Clear existing widgets in profile frame
+        for widget in self.profile_frame.winfo_children():
+            widget.destroy()
+        
+        if profile_type == "constant":
+            # Simple constant temperature input
+            frame = ttk.Frame(self.profile_frame)
+            frame.pack(fill='x', padx=5, pady=5)
+            
+            ttk.Label(frame, text="Peak Temperature (K):").grid(row=0, column=0, sticky='w', padx=5, pady=5)
+            peak_temp_var = tk.DoubleVar(value=1000.0)
+            ttk.Entry(frame, textvariable=peak_temp_var, width=15).grid(row=0, column=1, padx=5, pady=5)
+            self.param_vars['peak_temperature'] = peak_temp_var
+            
+            # Info label
+            info_label = ttk.Label(frame, text="Constant temperature will be applied to the beam area", 
+                                font=('TkDefaultFont', 9, 'italic'), foreground='gray')
+            info_label.grid(row=1, column=0, columnspan=2, padx=5, pady=5)
+            
+        elif profile_type == "programmable":
+            # Create the programmable profile UI
+            self.create_programmable_profile_ui()
+            
+        elif profile_type == "from_file":
+            # File selection UI
+            frame = ttk.Frame(self.profile_frame)
+            frame.pack(fill='x', padx=5, pady=5)
+            
+            ttk.Label(frame, text="Temperature Profile File:").grid(row=0, column=0, sticky='w', padx=5, pady=5)
+            
+            file_frame = ttk.Frame(frame)
+            file_frame.grid(row=0, column=1, padx=5, pady=5, sticky='w')
+            
+            self.temp_profile_file_var = tk.StringVar(value="")
+            file_entry = ttk.Entry(file_frame, textvariable=self.temp_profile_file_var, width=30, state='readonly')
+            file_entry.pack(side='left')
+            
+            def browse_temp_file():
+                filename = filedialog.askopenfilename(
+                    title="Select Temperature Profile File",
+                    filetypes=[("CSV files", "*.csv"), ("Excel files", "*.xlsx"), ("JSON files", "*.json"), ("All files", "*.*")]
+                )
+                if filename:
+                    self.temp_profile_file_var.set(filename)
+                    messagebox.showinfo("File Selected", f"Temperature profile file:\n{filename}")
+                    
+            browse_btn = ttk.Button(file_frame, text="Browse", command=browse_temp_file)
+            browse_btn.pack(side='left', padx=(5, 0))
+            
+            self.param_vars['temp_profile_file'] = self.temp_profile_file_var
+            
+            # Info about file format
+            info_text = """File format (CSV/Excel):
+    - Column 1: Time (s)
+    - Column 2: Temperature (K)
+
+    The temperature will be interpolated between points."""
+            info_label = ttk.Label(frame, text=info_text, font=('TkDefaultFont', 8), foreground='gray')
+            info_label.grid(row=1, column=0, columnspan=2, padx=5, pady=10, sticky='w')
+
     def create_control_buttons(self, parent):
         """Create control buttons"""
         button_frame = ttk.Frame(parent)
@@ -902,22 +1363,6 @@ class ThermalSimulationGUI:
                                           maximum=100, length=300)
         self.progress_bar.pack(fill='x', pady=2)
 
-    # def create_plot_area(self, parent):
-    #     """Create the plotting area"""
-    #     # Create matplotlib figure
-    #     self.fig, ((self.ax1, self.ax2), (self.ax3, self.ax4)) = plt.subplots(2, 2, figsize=(12, 8))
-    #     self.fig.suptitle("Simulation Results")
-        
-    #     # Create canvas
-    #     self.canvas = FigureCanvasTkAgg(self.fig, parent)
-    #     self.canvas.draw()
-    #     self.canvas.get_tk_widget().pack(fill='both', expand=True)
-        
-    #     # Initialize empty plots
-    #     for ax in [self.ax1, self.ax2, self.ax3, self.ax4]:
-    #         ax.set_title("No data")
-    #         ax.grid(True, alpha=0.3)
-
     def create_plot_area(self, parent):
         """Create the plotting area"""
         # Create matplotlib figure with 2x3 layout for 5 plots
@@ -929,7 +1374,8 @@ class ThermalSimulationGUI:
         self.ax3 = self.fig.add_subplot(2, 3, 3)  # Top-right
         self.ax4 = self.fig.add_subplot(2, 3, 4)  # Bottom-left
         self.ax5 = self.fig.add_subplot(2, 3, 5)  # Bottom-center
-        
+        self.ax6 = self.fig.add_subplot(2, 3, 6) 
+
         self.fig.suptitle("Simulation Results")
         
         # Create canvas
@@ -1115,6 +1561,27 @@ class ThermalSimulationGUI:
                     except Exception as e:
                         print(f"Error parsing validation times: {e}")
                         print("Using default validation times")
+            # In the _simulation_worker method, add handling for beam_temp_bc:
+            elif sim_type == "beam_temp_bc":
+                from simulation.beam_temp_bc import BeamTempBCSimulation
+                self.current_simulation = BeamTempBCSimulation()
+                
+                # Convert profile segments from GUI to simulation format
+                profile_type = params.get('temp_profile_type', 'programmable')
+                
+                if profile_type == "programmable":
+                    segments = []
+                    # Check if profile_segments exists as an attribute
+                    if hasattr(self, 'profile_segments'):
+                        for segment in self.profile_segments:
+                            segments.append({
+                                'target_temp': segment['temp_var'].get(),
+                                'ramp_rate': segment['ramp_var'].get(),
+                                'hold_time': segment['hold_var'].get()
+                            })
+                    params['profile_segments'] = segments
+                
+                params['temp_profile_type'] = profile_type
             else:
                 raise ValueError(f"Unknown simulation type: {sim_type}")
             
@@ -1230,7 +1697,7 @@ class ThermalSimulationGUI:
         try:
             # Update plots based on results
             if self.current_simulation:
-                self.current_simulation.plot_results(self.results, [self.ax1, self.ax2, self.ax3, self.ax4, self.ax5])
+                self.current_simulation.plot_results(self.results, [self.ax1, self.ax2, self.ax3, self.ax4, self.ax5, self.ax6])
             
             plt.tight_layout()
             self.canvas.draw()
@@ -1249,7 +1716,7 @@ class ThermalSimulationGUI:
                 pass  # Colorbar might already be removed
         self.colorbars.clear()
 
-        for ax in [self.ax1, self.ax2, self.ax3, self.ax4, self.ax5]:
+        for ax in [self.ax1, self.ax2, self.ax3, self.ax4, self.ax5, self.ax6]:
             ax.clear()
             ax.set_title("No data")
             ax.grid(True, alpha=0.3)

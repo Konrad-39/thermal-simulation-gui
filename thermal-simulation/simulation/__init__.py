@@ -38,10 +38,10 @@ from .base import SimulationBase
 from .fixed_temp import FixedTempSimulation
 from .laser_heating import LaserHeatingSimulation
 from .analytical_validation import AnalyticalValidationSimulation
-
+from .beam_temp_bc import BeamTempBCSimulation  # FIXED: Use correct class name
 
 __all__ = ['SimulationBase', 'FixedTempSimulation', 'LaserHeatingSimulation', 
-           'AnalyticalValidationSimulation']
+           'AnalyticalValidationSimulation', 'BeamTempBCSimulation',]
 
 def check_dependencies():
     """Check if all required dependencies are available"""

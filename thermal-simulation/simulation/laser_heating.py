@@ -73,6 +73,54 @@ class GaussianLaserFlux(df.UserExpression):
         return ()
 
 
+class UniformLaserFlux(df.UserExpression):
+    """
+    Smoothed uniform (top-hat) laser flux with soft edges.
+    Uses a tanh function to smooth the edge transition.
+    """
+    def __init__(self, edge_smoothing=0.1, **kwargs):
+        """
+        edge_smoothing: fraction of beam radius for edge transition (default 10%)
+        """
+        super().__init__(**kwargs)
+        self.power = 0.0
+        self.center_x = 0.0
+        self.center_y = 0.0
+        self.beam_radius = 0.001
+        self.absorptivity = 1.0
+        self.edge_smoothing = edge_smoothing  # Fraction of radius for smooth edge
+        
+    def set_parameters(self, power, center_x, center_y, beam_radius, absorptivity):
+        """Update laser parameters"""
+        self.power = power
+        self.center_x = center_x
+        self.center_y = center_y
+        self.beam_radius = beam_radius
+        self.absorptivity = absorptivity
+        
+    def eval(self, value, x):
+        """Evaluate the flux at position x"""
+        # Radial distance from beam center
+        r = np.sqrt((x[0] - self.center_x)**2 + (x[1] - self.center_y)**2)
+        
+        # Uniform intensity (W/m²)
+        I0 = (self.power * self.absorptivity) / (np.pi * self.beam_radius**2)
+        
+        # Smooth transition width
+        edge_width = self.edge_smoothing * self.beam_radius
+        
+        # Smooth step function using tanh
+        # Goes from 1 (inside) to 0 (outside) over edge_width
+        if edge_width > 0:
+            smooth_factor = 0.5 * (1.0 - np.tanh((r - self.beam_radius) / edge_width))
+        else:
+            smooth_factor = 1.0 if r <= self.beam_radius else 0.0
+        
+        value[0] = I0 * smooth_factor
+        
+    def value_shape(self):
+        return ()
+
 
 class LaserHeatingSimulation(SimulationBase):
     """
@@ -133,6 +181,7 @@ class LaserHeatingSimulation(SimulationBase):
             'absorptivity': 0.95,         # Absorption coefficient
             'power_profile': 'constant',  # 'constant' or 'from_file'
             'power_file': '',             # Path to power file
+            'laser_profile': 'uniform', ## 'gaussian' or 'uniform'
 
             # Heat transfer
             'convection_coeff': 0.0,      # W/m²·K
@@ -382,7 +431,11 @@ class LaserHeatingSimulation(SimulationBase):
                 raise RuntimeError("Failed to initialize mesh handler")
             
             # Create mesh using mesh handler
-            self.mesh = self.mesh_handler.create_mesh(None)
+            # self.mesh = self.mesh_handler.create_mesh(None)
+            # self.mesh = self.create_physics_based_graded_mesh()
+            self.mesh = self.mesh_handler.create_physics_based_graded_mesh(comm)
+            self.mesh_handler.mesh = self.mesh
+
 
             is_ok, msg = self.mesh_handler.check_diffusion_length(self.parameters['dt'])
             print(f"Diffusion check: {msg}")
@@ -449,7 +502,16 @@ class LaserHeatingSimulation(SimulationBase):
             self.u_n.assign(df.Constant(T_ambient))
 
             # INITIALIZE GAUSSIAN LASER FLUX (instead of volumetric source)
-            self.laser_flux = GaussianLaserFlux(degree=2)
+            # self.laser_flux = GaussianLaserFlux(degree=2)
+            laser_profile = self.parameters.get('laser_profile', 'gaussian')
+
+            if laser_profile == 'uniform':
+                print("Using UNIFORM (top-hat) laser profile...")
+                self.laser_flux = UniformLaserFlux(degree=2)
+            else:
+                print("Using GAUSSIAN laser profile...")
+                self.laser_flux = GaussianLaserFlux(degree=2)
+
             self.laser_flux.set_parameters(0, 0, 0, self.parameters['beam_radius'], 
                                         self.parameters['absorptivity'])
 
@@ -725,6 +787,8 @@ class LaserHeatingSimulation(SimulationBase):
             avg_temperatures_opposite_laser = []  # New list for bottom surface max temps
             laser_spot_avg_temp = []
             laser_pyro_avg_temp = []
+            avg_temp_outside_laser = []
+
 
             # Time stepping loop
             t_scaled = 0
@@ -855,6 +919,13 @@ class LaserHeatingSimulation(SimulationBase):
                 current_avg_surface_temp = surface_temp_stats['avg_temp']
                 laser_spot_pyrometer_temp = self.convert_to_pyrometer_reading(current_avg_surface_temp)
 
+                temp_outside = self.get_average_temperature_outside_laser_spot(
+                    inner_radius_mm=0,  # Uses beam_radius as inner
+                    outer_radius_mm=0.75    # Outer radius of annular region
+                )
+                avg_temp_outside_laser.append(temp_outside)
+
+
                 # Progress reporting
                 if step % 100 == 0 or step < 20:
                     if rank == 0:
@@ -926,7 +997,8 @@ class LaserHeatingSimulation(SimulationBase):
                 'final_temperature_function': self.u.copy(), #deepcopy=Tru
                 'parameters': self.parameters.copy(),
                 'top_surface_field': top_surface_temps,
-                'bottom_surface_field': bottom_surface_temps
+                'bottom_surface_field': bottom_surface_temps,
+                'avg_temp_outside_laser': avg_temp_outside_laser
             }
 
             # Apply thermal correction post-processing
@@ -1327,94 +1399,6 @@ class LaserHeatingSimulation(SimulationBase):
         
         return pyrometer_temp
 
-    # def get_average_surface_temperature_in_laser_spot(self, temp_function=None):
-    #     """
-    #     Calculate average temperature on the surface within the laser spot radius
-        
-    #     Args:
-    #         temp_function: Temperature function to evaluate (uses self.u if None)
-        
-    #     Returns:
-    #         dict: Contains average temperature, number of points, and other statistics
-    #     """
-    #     if temp_function is None:
-    #         temp_function = self.u
-        
-    #     if temp_function is None:
-    #         return {'avg_temp': self.parameters['T_ambient'], 'num_points': 0}
-        
-    #     # Get laser parameters
-    #     L = self.parameters['length']
-    #     W = self.parameters['width'] 
-    #     H = self.parameters['height']
-    #     laser_radius = self.parameters['beam_radius']
-        
-    #     # Laser position (center of surface)
-    #     laser_x = L / 2
-    #     laser_y = W / 2
-    #     laser_z = H  # Top surface
-        
-    #     # Create sampling points within the laser spot
-    #     n_radial = 100  # Number of radial divisions
-    #     n_angular = 100  # Number of angular divisions
-        
-    #     temperatures = []
-    #     valid_points = 0
-        
-    #     # Sample at center point
-    #     try:
-    #         center_point = df.Point(laser_x, laser_y, laser_z)
-    #         center_temp = temp_function(center_point)
-    #         temperatures.append(center_temp)
-    #         valid_points += 1
-    #     except RuntimeError:
-    #         pass
-        
-    #     # Sample in concentric circles
-    #     for r_idx in range(1, n_radial + 1):
-    #         radius = (r_idx / n_radial) * laser_radius*10*4 #The two is a multiplier for larger radius
-            
-    #         for theta_idx in range(n_angular):
-    #             theta = (theta_idx / n_angular) * 2 * np.pi
-                
-    #             # Calculate point coordinates
-    #             x = laser_x + radius * np.cos(theta)
-    #             y = laser_y + radius * np.sin(theta)
-    #             z = laser_z
-                
-    #             # Check if point is within mesh bounds
-    #             if (0 <= x <= L) and (0 <= y <= W):
-    #                 try:
-    #                     point = df.Point(x, y, z)
-    #                     temp = temp_function(point)
-    #                     temperatures.append(temp)
-    #                     valid_points += 1
-    #                 except RuntimeError:
-    #                     # Point outside mesh domain
-    #                     continue
-        
-    #     if valid_points == 0:
-    #         return {
-    #             'avg_temp': self.parameters['T_ambient'],
-    #             'min_temp': self.parameters['T_ambient'],
-    #             'max_temp': self.parameters['T_ambient'],
-    #             'num_points': 0,
-    #             'std_temp': 0.0,
-    #             'sampling_radius_mm': laser_radius * 20 * 1000  # 2x radius in mm
-
-    #         }
-        
-    #     temperatures = np.array(temperatures)
-        
-    #     return {
-    #         'avg_temp': np.mean(temperatures),
-    #         'min_temp': np.min(temperatures),
-    #         'max_temp': np.max(temperatures),
-    #         'num_points': valid_points,
-    #         'std_temp': np.std(temperatures),
-    #         'laser_radius_mm': laser_radius * 1000 *20
-    #     }    
-
     def get_average_surface_temperature_in_laser_spot(self, temp_function=None, custom_radius_mm = None):
         """
         Calculate average temperature on the surface within the laser spot radius
@@ -1499,137 +1483,35 @@ class LaserHeatingSimulation(SimulationBase):
             'sampling_radius_mm': laser_radius * 1000  # Actual laser radius
         }
 
-    # def plot_results(self, results, axes):
-    #     """
-    #     Plots for 3D FEniCS simulation with power scaling.
-    #     Shows surface heat maps, cross-sections, and average laser spot temperatures.
-    #     """
-    #     ax1, ax2, ax3, ax4 = axes
-        
-    #     # Clear any existing colorbars
-    #     for cbar in self.colorbars:
-    #         try:
-    #             cbar.remove()
-    #         except:
-    #             pass
-    #     self.colorbars.clear()
-        
-    #     # Get final temperature function
-    #     final_temp_func = results.get('final_temperature_function', None)
-        
-    #     # Plot 1: Surface temperature heat map
-    #     ax1.clear()
-    #     if final_temp_func is not None:
-    #         try:
-    #             surface_data = self.extract_surface_temperature_from_function(final_temp_func)
-    #             if surface_data:
-    #                 X, Y = surface_data['X'], surface_data['Y']
-    #                 surface_temp = surface_data['temperature']
-                    
-    #                 im = ax1.contourf(X*1000, Y*1000, surface_temp, levels=50, cmap='hot')
-                    
-    #                 try:
-    #                     cbar = plt.colorbar(im, ax=ax1, label='Temperature (K)', shrink=0.8)
-    #                     self.colorbars.append(cbar)
-    #                 except:
-    #                     pass
-                    
-    #                 # Add melting contour if applicable
-    #                 T_melt = self.parameters['T_melt']
-    #                 if np.max(surface_temp) > T_melt:
-    #                     ax1.contour(X*1000, Y*1000, surface_temp, levels=[T_melt], 
-    #                             colors='cyan', linewidths=2, linestyles='--')
-                    
-    #                 ax1.set_xlabel('X (mm)')
-    #                 ax1.set_ylabel('Y (mm)')
-    #                 ax1.set_title('Surface Temperature at Final Time')
-    #                 ax1.set_aspect('equal')
-    #             else:
-    #                 ax1.set_title('Surface Temperature - No Data Available')
-    #         except Exception as e:
-    #             ax1.set_title('Surface Temperature - Error')
-    #     else:
-    #         ax1.set_title('Surface Temperature - No Temperature Function')
-        
-    #     # Plot 2: X-Z Cross-section
-    #     ax2.clear()
-    #     if final_temp_func is not None:
-    #         try:
-    #             self.plot_xz_cross_section_from_function(ax2, final_temp_func)
-    #         except Exception as e:
-    #             ax2.set_title('X-Z Cross-Section - Error')
-    #     else:
-    #         ax2.set_title('X-Z Cross-Section - No Data Available')
-
-    #     # Plot 3: Y-Z Cross-section
-    #     ax3.clear()
-    #     if final_temp_func is not None:
-    #         try:
-    #             self.plot_yz_cross_section_from_function(ax3, final_temp_func)
-    #         except Exception as e:
-    #             ax3.set_title('Y-Z Cross-Section - Error')
-    #     else:
-    #         ax3.set_title('Y-Z Cross-Section - No Data Available')
-
-    #     # Plot 4: Temperature vs time - AVERAGE LASER SPOT TEMPERATURES
-    #     ax4.clear()
-        
-    #     if 'times' not in results or len(results['times']) == 0:
-    #         ax4.set_title('No Time Data Available')
-    #         return
-            
-    #     times = results['times']
-        
-    #     # Plot average surface temperatures in laser spot (main curve)
-    #     if 'avg_surface_temperatures' in results and len(results['avg_surface_temperatures']) == len(times):
-    #         ax4.plot(times, results['avg_surface_temperatures'], 'r-', 
-    #                 linewidth=3, label='Average Surface Temp (Laser Spot)')
-        
-    #     # Plot pyrometer reading (what you'd actually measure)
-    #     if 'laser_spot_pyrometer_temperatures' in results and len(results['laser_spot_pyrometer_temperatures']) == len(times):
-    #         ax4.plot(times, results['laser_spot_pyrometer_temperatures'], 'b-', 
-    #                 linewidth=2, label='Pyrometer Reading', linestyle='--')
-        
-    #     # Plot global max for reference (thinner line)
-    #     if 'max_temperatures' in results and len(results['max_temperatures']) == len(times):
-    #         ax4.plot(times, results['max_temperatures'], 'g-', 
-    #                 linewidth=1.5, label='Global Max Temperature', alpha=0.7)
-        
-    #     # Styling
-    #     ax4.set_xlabel('Time (s)', fontsize=12)
-    #     ax4.set_ylabel('Temperature (K)', fontsize=12)
-    #     ax4.grid(True, alpha=0.3)
-    #     ax4.legend()
-        
-    #     # Title with power scaling info
-    #     scale_factor = self.parameters.get('time_scale_factor', 1.0)
-    #     if scale_factor > 1:
-    #         ax4.set_title(f'Temperature vs Time (Power Scaled by √{scale_factor:.0f})', fontsize=11)
-    #     else:
-    #         ax4.set_title('Temperature vs Time', fontsize=11)
-        
-    #     # Add power info text box
-    #     current_power = self.parameters['peak_laser_power']
-    #     if scale_factor > 1:
-    #         scaled_power = current_power / np.sqrt(scale_factor)
-    #         power_info = f'Original Power: {current_power:.0f}W\nScaled Power: {scaled_power:.1f}W'
-    #     else:
-    #         power_info = f'Laser Power: {current_power:.0f}W'
-        
-    #     props = dict(boxstyle='round,pad=0.3', facecolor='lightblue', alpha=0.8)
-    #     ax4.text(0.02, 0.98, power_info, transform=ax4.transAxes, fontsize=9,
-    #             verticalalignment='top', bbox=props)
-
     def plot_results(self, results, axes):
         """
         Plots for 3D FEniCS simulation with power scaling.
         Shows surface heat maps, cross-sections, and average laser spot temperatures.
         """
-        if not results or len(axes) < 5:
+        if not results:
             return
-            
-        ax1, ax2, ax3, ax4, ax5 = axes
-        
+
+        print(f"DEBUG: Received {len(axes)} axes")  # Add this line
+
+        ax1 = axes[0] if len(axes) > 0 else None
+        ax2 = axes[1] if len(axes) > 1 else None
+        ax3 = axes[2] if len(axes) > 2 else None
+        ax4 = axes[3] if len(axes) > 3 else None
+        ax5 = axes[4] if len(axes) > 4 else None
+        ax6 = axes[5] if len(axes) > 5 else None 
+        print(f"DEBUG: ax6 is {ax6}")  # Add this line
+
+        # ax1, ax2, ax3, ax4, ax5, ax6 = axes
+        if len(axes) >= 6:
+            ax1, ax2, ax3, ax4, ax5, ax6 = axes[:6]
+        else:
+            ax1, ax2, ax3, ax4, ax5 = axes[:5]
+            ax6 = None
+
+        for ax in axes:
+            if ax is not None:
+                ax.clear()
+
         # Store reference to colorbars if not exists
         if not hasattr(self, 'colorbars'):
             self.colorbars = []
@@ -1734,48 +1616,305 @@ class LaserHeatingSimulation(SimulationBase):
         else:
             ax4.set_title('Y-Z Cross-Section - No Data Available')
         
-        # Plot 5: Temperature vs time - AVERAGE LASER SPOT TEMPERATURES
+        # ============================================================
+        # Plot 5: Temperature vs Time (3 curves)
+        # ============================================================
         ax5.clear()
         
         if 'times' not in results or len(results['times']) == 0:
             ax5.set_title('No Time Data Available')
-            return
+        else:
+            times = results['times']
+            beam_radius_mm = self.parameters['beam_radius'] * 1000
             
-        times = results['times']
-        
-        # Plot average surface temperatures in laser spot (main curve)
-        if 'avg_surface_temperatures' in results and len(results['avg_surface_temperatures']) == len(times):
-            ax5.plot(times, results['avg_surface_temperatures'], 'r-', 
-                    linewidth=3, label='Average Surface Temp (Laser Spot)')
-        
-        # Plot pyrometer reading (what you'd actually measure)
-        if 'laser_spot_pyrometer_temperatures' in results and len(results['laser_spot_pyrometer_temperatures']) == len(times):
-            ax5.plot(times, results['laser_spot_pyrometer_temperatures'], 'b-', 
-                    linewidth=2, label='Pyrometer Reading', linestyle='--')
-        
-        # Plot global max for reference (thinner line)
-        if 'max_temperatures' in results and len(results['max_temperatures']) == len(times):
-            ax5.plot(times, results['max_temperatures'], 'g-', 
-                    linewidth=1.5, label='Global Max Temperature', alpha=0.7)
+            # 1. MAX TEMPERATURE (global maximum)
+            if 'max_temperatures' in results and len(results['max_temperatures']) == len(times):
+                ax5.plot(times, results['max_temperatures'], 'r-', 
+                        linewidth=2.5, label='Max Temp (global)')
             
-                # ADD THIS: Plot bottom surface maximum temperature
-        if 'avg_temperatures_opposite_laser' in results and len(results['avg_temperatures_opposite_laser']) == len(times):
-            ax5.plot(times, results['avg_temperatures_opposite_laser'], 'm-', 
-                    linewidth=2, label='Avg Bottom Temp (Laser Spot)', linestyle=':')
+            # 2. BOTTOM SURFACE - average temp opposite laser
+            if 'avg_temperatures_opposite_laser' in results and len(results['avg_temperatures_opposite_laser']) == len(times):
+                ax5.plot(times, results['avg_temperatures_opposite_laser'], 'b-', 
+                        linewidth=2, label='Avg Temp (bottom surface)')
+            
+            # 3. OUTSIDE LASER SPOT - annular region average (NEW!)
+            if 'avg_temp_outside_laser' in results and len(results['avg_temp_outside_laser']) == len(times):
+                ax5.plot(times, results['avg_temp_outside_laser'], 'g--', 
+                        linewidth=2, label=f'Avg Temp (r={beam_radius_mm:.2f}-1.5mm)')
+            
+            # Styling
+            ax5.set_xlabel('Time (s)', fontsize=11)
+            ax5.set_ylabel('Temperature (K)', fontsize=11)
+            ax5.set_title('Temperature Evolution')
+            ax5.grid(True, alpha=0.3)
+            ax5.legend(loc='best', fontsize=10)
+            
+            # Add ambient reference line
+            T_ambient = self.parameters.get('T_ambient', 298)
+            ax5.axhline(y=T_ambient, color='gray', linestyle=':', alpha=0.5)
+
+        # Plot 5: Temperature vs time - AVERAGE LASER SPOT TEMPERATURES
+        # ax5.clear()
         
-        # Add setpoint if using temperature control
-        if 'setpoint_temperatures' in results and len(results['setpoint_temperatures']) > 0:
-            setpoint_times = times[:len(results['setpoint_temperatures'])]
-            ax5.plot(setpoint_times, results['setpoint_temperatures'], 'k--', 
-                    label='Temperature Setpoint', linewidth=2, alpha=0.7)
+        # if 'times' not in results or len(results['times']) == 0:
+        #     ax5.set_title('No Time Data Available')
+        #     return
+            
+        # times = results['times']
         
-        # Styling
-        ax5.set_xlabel('Time (s)', fontsize=12)
-        ax5.set_ylabel('Temperature (K)', fontsize=12)
-        ax5.set_title('Temperature vs Time')
-        ax5.grid(True, alpha=0.3)
-        ax5.legend(loc = 'best') 
-   
+        # # Plot average surface temperatures in laser spot (main curve)
+        # if 'avg_surface_temperatures' in results and len(results['avg_surface_temperatures']) == len(times):
+        #     ax5.plot(times, results['avg_surface_temperatures'], 'r-', 
+        #             linewidth=3, label='Average Surface Temp (Laser Spot)')
+        
+        # # Plot pyrometer reading (what you'd actually measure)
+        # # if 'laser_spot_pyrometer_temperatures' in results and len(results['laser_spot_pyrometer_temperatures']) == len(times):
+        # #     ax5.plot(times, results['laser_spot_pyrometer_temperatures'], 'b-', 
+        # #             linewidth=2, label='Pyrometer Reading', linestyle='--')
+        
+        # # Plot global max for reference (thinner line)
+        # if 'max_temperatures' in results and len(results['max_temperatures']) == len(times):
+        #     ax5.plot(times, results['max_temperatures'], 'g-', 
+        #             linewidth=1.5, label='Global Max Temperature', alpha=0.7)
+            
+        #         # ADD THIS: Plot bottom surface maximum temperature
+        # if 'avg_temperatures_opposite_laser' in results and len(results['avg_temperatures_opposite_laser']) == len(times):
+        #     ax5.plot(times, results['avg_temperatures_opposite_laser'], 'm-', 
+        #             linewidth=2, label='Avg Bottom Temp (Laser Spot)', linestyle=':')
+        
+        # # Add setpoint if using temperature control
+        # # if 'setpoint_temperatures' in results and len(results['setpoint_temperatures']) > 0:
+        # #     setpoint_times = times[:len(results['setpoint_temperatures'])]
+        # #     ax5.plot(setpoint_times, results['setpoint_temperatures'], 'k--', 
+        # #             label='Temperature Setpoint', linewidth=2, alpha=0.7)
+        
+        # # Styling
+        # ax5.set_xlabel('Time (s)', fontsize=12)
+        # ax5.set_ylabel('Temperature (K)', fontsize=12)
+        # ax5.set_title('Temperature vs Time')
+        # ax5.grid(True, alpha=0.3)
+        # ax5.legend(loc = 'best')
+
+         # ============================================================
+        # Plot 6: ZOOMED X-Z Cross-Section (±1.5mm around laser) - NEW!
+        # ============================================================
+        if ax6 is not None:
+            ax6.clear()
+            print("DEBUG: Plotting to ax6...")  # Add this debug line
+            if final_temp_func is not None:
+                try:
+                    self.plot_zoomed_xz_cross_section(ax6, final_temp_func)
+                    print("DEBUG: ax6 plot completed")  # Add this
+                except Exception as e:
+                    print(f"DEBUG: ax6 error: {e}")  # Add this
+                    import traceback
+                    traceback.print_exc()
+                    ax6.set_title(f'Zoomed X-Z - Error: {e}')
+            else:
+                ax6.set_title('Zoomed X-Z - No Data')
+                print("DEBUG: ax6 - no temp function")  # Add this
+        else:
+            print("DEBUG: ax6 is None!")  # Add this
+
+
+    def get_average_temperature_outside_laser_spot(self, temp_function=None, 
+                                                 inner_radius_mm=0, 
+                                                 outer_radius_mm=0.5):
+        """
+        Calculate average temperature on the top surface in an annular region
+        OUTSIDE the laser spot.
+        
+        Parameters:
+        -----------
+        temp_function : FEniCS Function
+            Temperature field (uses self.u if None)
+        inner_radius_mm : float
+            Inner radius in mm (defaults to beam_radius if None)
+        outer_radius_mm : float
+            Outer radius in mm (default 1.5mm)
+        
+        Returns:
+        --------
+        float : Average temperature in the annular region
+        """
+        if temp_function is None:
+            temp_function = self.u
+        
+        if temp_function is None:
+            return self.parameters['T_ambient']
+        
+        # Get parameters
+        L = self.parameters['length']
+        W = self.parameters['width']
+        H = self.parameters['height']
+        
+        # Inner radius: use beam_radius if not specified
+        # if inner_radius_mm is None:
+        #     inner_radius = self.parameters['beam_radius']
+        # else:
+        #     inner_radius = inner_radius_mm / 1000.0  # Convert mm to m
+        inner_radius = inner_radius_mm / 1000.0 if inner_radius_mm else 0  # 0 or None → include center
+
+
+        # Outer radius
+        outer_radius = outer_radius_mm / 1000.0  # Convert mm to m
+        
+        # Laser position
+        laser_x = self.parameters.get('laser_x_position', L / 2)
+        laser_y = self.parameters.get('laser_y_position', W / 2)
+        laser_z = H  # Top surface
+        
+        # Sample points in the annular region
+        temperatures = []
+        
+        if inner_radius == 0:
+            try:
+                center_point = df.Point(laser_x, laser_y, laser_z)
+                center_temp = temp_function(center_point)
+                temperatures.append(center_temp)
+            except RuntimeError:
+                pass
+
+
+        # Sample in concentric circles between inner and outer radius
+        n_radial = 15  # Number of radial divisions
+        
+        for r_frac in np.linspace(0, 1, n_radial + 1):
+            # Radius between inner and outer
+            r = inner_radius + r_frac * (outer_radius - inner_radius)
+            
+            if r <= inner_radius:
+                continue  # Skip points inside inner radius
+            
+            # Number of angular points (more for larger circles)
+            # n_angular = max(12, int(2 * np.pi * r / (inner_radius / 3)))
+            n_angular = max(12, int(2 * np.pi * r / (outer_radius / 10)))
+
+            for theta in np.linspace(0, 2 * np.pi, n_angular, endpoint=False):
+                x = laser_x + r * np.cos(theta)
+                y = laser_y + r * np.sin(theta)
+                
+                # Check if point is within domain
+                if 0 <= x <= L and 0 <= y <= W:
+                    try:
+                        point = df.Point(x, y, laser_z)
+                        temp = temp_function(point)
+                        temperatures.append(temp)
+                    except RuntimeError:
+                        pass
+        
+        # Calculate average
+        if temperatures:
+            avg_temp = np.mean(temperatures)
+        else:
+            avg_temp = self.parameters['T_ambient']
+        
+        return avg_temp
+
+    def plot_zoomed_xz_cross_section(self, ax, temp_function, zoom_half_width_mm=1.5):
+        """
+        Plot zoomed X-Z cross section centered on laser.
+        
+        Parameters:
+        -----------
+        ax : matplotlib axis
+        temp_function : FEniCS Function
+            Temperature field
+        zoom_half_width_mm : float
+            Half-width of zoom region in mm (default ±1.5mm)
+        """
+        import numpy as np
+        import dolfin as df
+        
+        # Get parameters from self.parameters (no need to pass them in!)
+        L = self.parameters['length']
+        W = self.parameters['width']
+        H = self.parameters['height']
+        laser_x = self.parameters.get('laser_x_position', L/2)
+        laser_y = self.parameters.get('laser_y_position', W/2)
+        beam_radius = self.parameters['beam_radius']
+        
+        # Convert zoom width to meters
+        zoom_radius = zoom_half_width_mm * 1e-3
+        
+        # Define zoom region
+        x_min = max(0, laser_x - zoom_radius)
+        x_max = min(L, laser_x + zoom_radius)
+        
+        # High resolution for zoomed view
+        nx = 100  # Points in X
+        nz = 50   # Points in Z
+        
+        # Create grid
+        x = np.linspace(x_min, x_max, nx)
+        z = np.linspace(0, H, nz)
+        X, Z = np.meshgrid(x, z)
+        
+        # Sample temperature at y = laser_y (through beam center)
+        temp_values = np.zeros_like(X)
+        
+        for i in range(nz):
+            for j in range(nx):
+                try:
+                    point = df.Point(X[i, j], laser_y, Z[i, j])
+                    temp_values[i, j] = temp_function(point)
+                except RuntimeError:
+                    temp_values[i, j] = np.nan
+        
+        # Convert to mm for plotting, Z to microns for better visibility
+        X_mm = (X - laser_x) * 1000  # Center on laser, convert to mm
+        Z_um = Z * 1e6               # Convert to microns
+        
+        # Plot filled contour
+        levels = 50
+        im = ax.contourf(X_mm, Z_um, temp_values, levels=levels, cmap='hot')
+        
+        # Add colorbar
+        try:
+            cbar = plt.colorbar(im, ax=ax, label='Temperature (K)', shrink=0.8)
+            if hasattr(self, 'colorbars'):
+                self.colorbars.append(cbar)
+        except:
+            pass
+        
+        # Mark beam boundaries
+        beam_left_mm = -beam_radius * 1000
+        beam_right_mm = beam_radius * 1000
+        ax.axvline(beam_left_mm, color='white', linestyle='--', linewidth=2, alpha=0.8)
+        ax.axvline(beam_right_mm, color='white', linestyle='--', linewidth=2, alpha=0.8)
+        
+        # Add beam region shading at top
+        ax.axvspan(beam_left_mm, beam_right_mm, ymin=0.95, ymax=1.0, 
+                color='cyan', alpha=0.5, label='Beam')
+        
+        # Add melting temperature contour if applicable
+        T_melt = self.parameters.get('T_melt', 1811)
+        if np.nanmax(temp_values) > T_melt:
+            cs = ax.contour(X_mm, Z_um, temp_values, levels=[T_melt], 
+                        colors='cyan', linewidths=2, linestyles='-')
+            ax.clabel(cs, inline=True, fontsize=8, fmt=f'{T_melt:.0f}K')
+        
+        # Add temperature annotations
+        temp_min = np.nanmin(temp_values)
+        temp_max = np.nanmax(temp_values)
+        temp_info = f'T: {temp_min:.0f} - {temp_max:.0f} K'
+        ax.text(0.02, 0.98, temp_info, transform=ax.transAxes, fontsize=9,
+                verticalalignment='top', color='white',
+                bbox=dict(boxstyle='round', facecolor='black', alpha=0.7))
+        
+        # Labels and formatting
+        ax.set_xlabel('X - X_laser (mm)', fontsize=10)
+        ax.set_ylabel('Z (μm)', fontsize=10)
+        ax.set_title(f'Zoomed X-Z Section (±{zoom_half_width_mm:.1f}mm)', fontsize=11)
+        
+        # Set aspect ratio - don't use 'equal' since units differ
+        ax.set_aspect('auto')
+        
+        # Invert Y-axis so top surface is at top
+        ax.invert_yaxis()
+        
+        ax.grid(True, alpha=0.3, color='white')
+    
     def extract_surface_temperature_from_function(self, temp_function):
         """Extract temperature on the top surface using provided function"""
         if temp_function is None:
@@ -1813,8 +1952,6 @@ class LaserHeatingSimulation(SimulationBase):
             'temperature': surface_temp
         }
 
-    # Add this method to your LaserHeatingSimulation class:
-
     def extract_bottom_surface_temperature_from_function(self, temp_function):
         """Extract temperature on the bottom surface (z=0) using provided function"""
         if temp_function is None:
@@ -1842,8 +1979,6 @@ class LaserHeatingSimulation(SimulationBase):
                     temp_surface[i, j] = self.parameters['T_ambient']
         
         return X, Y, temp_surface
-
-    # Also, update the cross-section plotting methods to use microns:
 
     def plot_xz_cross_section_from_function(self, ax, temp_function):
         """Plot X-Z cross section at Y=W/2"""
@@ -1947,112 +2082,6 @@ class LaserHeatingSimulation(SimulationBase):
         ax.text(0.02, 0.98, temp_info, transform=ax.transAxes, fontsize=9,
                 verticalalignment='top', bbox=props)
 
-    # def plot_xz_cross_section_from_function(self, ax, temp_function):
-    #     """Plot temperature cross-section in X-Z plane using provided function"""
-    #     if temp_function is None:
-    #         ax.set_title('X-Z Cross-Section - No Data Available')
-    #         return
-        
-    #     # Get geometry parameters
-    #     L = self.parameters['length']
-    #     W = self.parameters['width']
-    #     H = self.parameters['height']
-        
-    #     # Cross-section at centerline (y = W/2)
-    #     y_cross = W / 2
-        
-    #     # Create grid
-    #     nx, nz = 80, 40
-    #     x = np.linspace(0, L, nx)
-    #     z = np.linspace(0, H, nz)
-    #     X, Z = np.meshgrid(x, z)
-        
-    #     # Extract temperature
-    #     temp_xz = np.zeros((nz, nx))
-        
-    #     for i in range(nz):
-    #         for j in range(nx):
-    #             try:
-    #                 point = df.Point(X[i, j], y_cross, Z[i, j])
-    #                 temp_xz[i, j] = temp_function(point)
-    #             except RuntimeError:
-    #                 temp_xz[i, j] = self.parameters['T_ambient']
-        
-    #     # Create heat map
-    #     im = ax.contourf(X*1000, Z*1000, temp_xz, levels=50, cmap='hot')
-        
-    #     # Add colorbar
-    #     try:
-    #         cbar = plt.colorbar(im, ax=ax, label='Temperature (K)', shrink=0.8)
-    #         self.colorbars.append(cbar)  # Store for cleanup
-    #     except Exception as e:
-    #         print(f"Warning: Could not create colorbar for XZ plot: {e}")
-        
-    #     # Add melting temperature contour
-    #     T_melt = self.parameters['T_melt']
-    #     if np.max(temp_xz) > T_melt:
-    #         ax.contour(X*1000, Z*1000, temp_xz, levels=[T_melt], 
-    #                 colors='cyan', linewidths=2, linestyles='--')
-        
-    #     ax.set_xlabel('X Position (mm)')
-    #     ax.set_ylabel('Depth (mm)')
-    #     ax.set_title(f'X-Z Cross-Section at Y={y_cross*1000:.1f} mm')
-    #     ax.set_aspect('equal')
-    #     ax.grid(True, alpha=0.3)
-
-    # #def plot_yz_cross_section_from_function(self, ax, temp_function):
-    #     """Plot temperature cross-section in Y-Z plane using provided function"""
-    #     if temp_function is None:
-    #         ax.set_title('Y-Z Cross-Section - No Data Available')
-    #         return
-        
-    #     # Get geometry parameters
-    #     L = self.parameters['length']
-    #     W = self.parameters['width']
-    #     H = self.parameters['height']
-        
-    #     # Cross-section at centerline (x = L/2)
-    #     x_cross = L / 2
-        
-    #     # Create grid
-    #     ny, nz = 80, 40
-    #     y = np.linspace(0, W, ny)
-    #     z = np.linspace(0, H, nz)
-    #     Y, Z = np.meshgrid(y, z)
-        
-    #     # Extract temperature
-    #     temp_yz = np.zeros((nz, ny))
-        
-    #     for i in range(nz):
-    #         for j in range(ny):
-    #             try:
-    #                 point = df.Point(x_cross, Y[i, j], Z[i, j])
-    #                 temp_yz[i, j] = temp_function(point)
-    #             except RuntimeError:
-    #                 temp_yz[i, j] = self.parameters['T_ambient']
-        
-    #     # Create heat map
-    #     im = ax.contourf(Y*1000, Z*1000, temp_yz, levels=50, cmap='hot')
-        
-    #     # Add colorbar
-    #     try:
-    #         cbar = plt.colorbar(im, ax=ax, label='Temperature (K)', shrink=0.8)
-    #         self.colorbars.append(cbar)  # Store for cleanup
-    #     except Exception as e:
-    #         print(f"Warning: Could not create colorbar for YZ plot: {e}")
-        
-    #     # Add melting temperature contour
-    #     T_melt = self.parameters['T_melt']
-    #     if np.max(temp_yz) > T_melt:
-    #         ax.contour(Y*1000, Z*1000, temp_yz, levels=[T_melt], 
-    #                 colors='cyan', linewidths=2, linestyles='--')
-        
-    #     ax.set_xlabel('Y Position (mm)')
-    #     ax.set_ylabel('Depth (mm)')
-    #     ax.set_title(f'Y-Z Cross-Section at X={x_cross*1000:.1f} mm')
-    #     ax.set_aspect('equal')
-    #     ax.grid(True, alpha=0.3)
-   
     def validate_parameters(self):
         """Validate parameters specific to laser heating simulation"""
         errors = []
