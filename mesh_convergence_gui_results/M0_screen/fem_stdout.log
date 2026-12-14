@@ -1,0 +1,506 @@
+DEBUG: Validating parameters: {'k': 21.9, 'rho': 4506.0, 'cp': 523.0, 'T_ambient': 298.0, 'T_melt': 1941.0, 'use_temperature_dependent_properties': True, 'property_variation_type': 'custom_equation', 'cp_equation': 'cp_base + 0.15*(T-298)', 'k_equation': 'k_base + 0.012*(T-298)', 'rho_equation': 'rho_base * (1 - 1.2e-5 * (T - 298))', 'dt_min': 0.05, 'dt_max': 0.05, 'max_dt_growth_factor': 1.25, 'max_dt_shrink_factor': 0.2, 'target_temp_change_per_step': 10.0, 'large_temp_change_per_step': 50.0, 'small_temp_change_per_step': 2.0, 'limit_dt_by_diffusion': True, 'implicit_dt_diffusion_factor': 10.0, 'high_power_threshold': 150.0, 'high_power_dt_factor': 0.8, 'length': 0.04, 'width': 0.0508, 'height': 0.001, 'mesh_resolution': 35, 'peak_laser_power': 300.0, 'beam_radius': 0.001, 'absorptivity': 0.4, 'power_profile': 'from_file', 'power_file': '/home/kmuly/Thermal-sim-github/thermal-simulation-gui/mesh_convergence_gui_results/M0_screen/constant_power_percent.csv', 'laser_profile': 'uniform', 'convection_coeff': 0.0, 'emissivity': 0.35, 'stefan_boltzmann': 5.67e-08, 'use_temperature_dependent_emissivity': False, 'emissivity_base': 0.35, 'emissivity_equation': 'min(0.85, emissivity_base + 0.35 * (1 - exp(-(T - 500)/400)))', 'emissivity_pyro': 0.35, 'use_oxidation_absorptivity_model': False, 'oxidation_alpha0': 0.6641522665392655, 'oxidation_alpha_T_slope': -0.9837324469568148, 'oxidation_delta_alpha': 0.2964125355329249, 'oxidation_k_ref': 0.0024277176609741667, 'oxidation_Ea': 205000.0, 'oxidation_T_ref': 873.15, 'oxidation_xi_initial': 0.0, 'absorptivity_T_min': 290.0, 'absorptivity_T_max': 1500.0, 'absorptivity_alpha_min': 0.001, 'absorptivity_alpha_max': 0.999, 'use_dynamic_radiation_env': False, 'radiation_env_tau': 20.0, 'radiation_env_gain': 0.3, 'radiation_env_power_ref': 300.0, 'radiation_env_min_temp': 298.0, 'radiation_env_max_temp': 400.0, 'use_top_radiation': True, 'use_bottom_radiation': True, 'total_time': 1.0, 'dt': 0.05, 'output_interval': 10, 'output_time_interval': 0.5, 'time_scale_factor': 1.0, 'scale_thermal_properties': False, 'solver_profile': 'balanced', 'use_adaptive_solver': False, 'force_solver_profile': False, 'solver_check_interval': 10, 'use_graded_mesh': True, 'cells_across_beam': 6, 'fine_zone_radius_factor': 2.0, 'far_growth_ratio': 1.4, 'z_first_layer_microns': 40.0, 'z_growth_ratio': 1.3, 'max_cells': 1500000, 'use_adaptive_mesh': False, 'amr_interval': 25, 'min_amr_time': 0.0, 'min_time_between_adaptations': 0.0, 'use_conservative_interpolation': False, 'amr_indicator_percentile': 97.0, 'max_amr_marked_fraction': 0.05, 'amr_max_refine_radius_factor': 10.0, 'max_cells_across_beam_after_amr': 4, 'max_initial_marked_fraction': 0.1, 'boundary_marker_tolerance': 1e-08, 'debug_laser_power_integral': False, 'use_physical_adaptive_timestep': True, 'rho_base': 4506.0, 'cp_base': 523.0, 'k_base': 21.9, 'T_initial': 298.0, 'use_fitted_absorptivity_model': False, 'use_absorptivity_dose_model': False, 'use_absorptivity_state_model': False, 'use_absorptivity_phenomenological_model': False}
+Starting 3D FEniCS laser heating simulation...
+Loaded power profile with 2 points
+Time range: 0.000 - 2.000 s
+Power range: 50.0 - 50.0 %
+Max power change rate: 0.0 W/s
+Graded mesh: 32 x 35 x 9 boxes, ~60,480 tets; beam h=333 um, top layer=40 um
+
+======================================================================
+BEAM MESH RESOLUTION REPORT
+======================================================================
+Total cells: 60,480
+Global hmin/hmax: 0.455396 / 8.007436 mm
+Target beam h: 0.333333 mm
+Requested cells across beam diameter: 6
+Cells sampled inside r <= R: 1,692
+Beam h min: 0.455396 mm
+Beam h max: 0.507475 mm
+Beam h avg: 0.470632 mm
+Estimated cells across beam diameter: 4.25
+Near-beam h avg, r <= 2R: 0.470632 mm
+======================================================================
+
+
+======================================================================
+BEAM MESH RESOLUTION REPORT
+======================================================================
+Total cells: 60,480
+Global hmin/hmax: 0.455396 / 8.007436 mm
+Target beam h: 0.333333 mm
+Requested cells across beam diameter: 6
+Cells sampled inside r <= R: 1,692
+Beam h min: 0.455396 mm
+Beam h max: 0.507475 mm
+Beam h avg: 0.470632 mm
+Estimated cells across beam diameter: 4.25
+Near-beam h avg, r <= 2R: 0.470632 mm
+======================================================================
+
+Diffusion check: Diffusion length: 1.116mm, Max cell: 8.007mm, Ratio: 0.14
+WARNING: Time step may be too large for accurate heat diffusion!
+Time solver initialized
+  Mesh cell sizes: min=0.455mm, max=8.007mm
+  Stable dt for largest cell: 2.76e-01s
+  Stable dt for smallest cell: 8.93e-04s
+
+======================================================================
+TIMESTEP DIAGNOSTIC
+======================================================================
+  User/base dt:                 5.000e-02 s
+  Current dt:                   5.000e-02 s
+  Mesh diffusion dt estimate:   8.927e-04 s
+  Implicit accuracy multiplier: 10.00
+  Recommended dt cap:           8.927e-03 s
+  WARNING: base dt may be too large for mesh-scale diffusion accuracy.
+======================================================================
+
+Initial radiation environment temperature: 298.00 K
+Expected temperature rise: 62.6 K/s
+In 0.05 seconds: 3.132 K
+Boundary marker counts: bottom=2240, top=2240, edges=119926
+
+======================================================================
+THIN SHEET BOUNDARY CONDITIONS
+======================================================================
+Geometry: 40.0mm × 50.8mm × 1.0mm
+
+Surface areas:
+  Top:    2032.0 mm² (47.9%)
+  Bottom: 2032.0 mm² (47.9%)
+  Edges:  181.6 mm² (4.3%)
+  Total:  4245.6 mm²
+
+Boundary conditions:
+  Top surface:    Laser input + Radiation loss (ε=0.35)
+  Bottom surface: Radiation loss (ε=0.35)
+  Edge surfaces:  Adiabatic (no heat loss)
+
+Physics:
+  - Edges ignored (only 4.3% of area)
+  - Bottom is main heat sink
+  - Top receives laser, no competing radiation loss
+======================================================================
+
+Using UNIFORM (top-hat) laser profile...
+Laser normalization: norm=0.96727984, unit-profile integral=1.03382698
+Setting up temperature-dependent variational form...
+FEniCS problem setup complete with thin sheet boundary conditions
+
+
+======================================================================
+SOLVER INITIALIZATION
+======================================================================
+Profile: balanced
+
+======================================================================
+SOLVER CONFIGURATION: BALANCED
+======================================================================
+Nonlinear solver: newton
+
+Newton solver settings:
+  Linear solver:      mumps
+  Relative tolerance: 1.00e-06
+  Absolute tolerance: 1.00e-07
+  Max iterations:     50
+  Relaxation:         0.8
+  Error on failure:   False
+======================================================================
+
+
+SIMULATION SETUP:
+  Total time: 1.0 s
+  Output interval: 0.5 s
+  Time scale factor: 1.0
+  Initial solver profile: balanced
+  Adaptive solver: False
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.0000s, power=150.0W
+DEBUG: T_top_avg=298.0K, t=0.0000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.0000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-759.0]K, avg_k=22.0, avg_rho=4505.4, avg_cp=524.8, α=9.32e-06 m²/s
+Step    0, Real Time: 0.0000s, Max Temp: 759.0K, Avg Surface (laser spot): 694.2K, Pyrometer: 542.2K, Solver: balanced
+STORING RAW DATA: Step 0, t_real=0.0000, max_temp=759.0K
+  Total data points stored: 1
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.0500s, power=150.0W
+DEBUG: T_top_avg=694.2K, t=0.0500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.0500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-862.0]K, avg_k=22.2, avg_rho=4504.9, avg_cp=526.2, α=9.35e-06 m²/s
+Step    1, Real Time: 0.0500s, Max Temp: 862.0K, Avg Surface (laser spot): 787.7K, Pyrometer: 611.6K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.1000s, power=150.0W
+DEBUG: T_top_avg=787.7K, t=0.1000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.1000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-924.6]K, avg_k=22.3, avg_rho=4504.4, avg_cp=527.4, α=9.37e-06 m²/s
+Step    2, Real Time: 0.1000s, Max Temp: 924.6K, Avg Surface (laser spot): 847.2K, Pyrometer: 656.2K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.1500s, power=150.0W
+DEBUG: T_top_avg=847.2K, t=0.1500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.1500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-969.2]K, avg_k=22.4, avg_rho=4504.0, avg_cp=528.6, α=9.39e-06 m²/s
+Step    3, Real Time: 0.1500s, Max Temp: 969.2K, Avg Surface (laser spot): 890.6K, Pyrometer: 688.9K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.2000s, power=150.0W
+DEBUG: T_top_avg=890.6K, t=0.2000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.2000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1003.6]K, avg_k=22.4, avg_rho=4503.6, avg_cp=529.7, α=9.41e-06 m²/s
+Step    4, Real Time: 0.2000s, Max Temp: 1003.6K, Avg Surface (laser spot): 924.5K, Pyrometer: 714.7K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.2500s, power=150.0W
+DEBUG: T_top_avg=924.5K, t=0.2500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.2500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1031.5]K, avg_k=22.5, avg_rho=4503.2, avg_cp=530.8, α=9.42e-06 m²/s
+Step    5, Real Time: 0.2500s, Max Temp: 1031.5K, Avg Surface (laser spot): 952.3K, Pyrometer: 735.7K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.3000s, power=150.0W
+DEBUG: T_top_avg=952.3K, t=0.3000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.3000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1054.9]K, avg_k=22.6, avg_rho=4502.8, avg_cp=531.7, α=9.44e-06 m²/s
+Step    6, Real Time: 0.3000s, Max Temp: 1054.9K, Avg Surface (laser spot): 975.8K, Pyrometer: 753.6K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.3500s, power=150.0W
+DEBUG: T_top_avg=975.8K, t=0.3500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.3500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1075.0]K, avg_k=22.7, avg_rho=4502.5, avg_cp=532.7, α=9.45e-06 m²/s
+Step    7, Real Time: 0.3500s, Max Temp: 1075.0K, Avg Surface (laser spot): 996.1K, Pyrometer: 769.0K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.4000s, power=150.0W
+DEBUG: T_top_avg=996.1K, t=0.4000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.4000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1092.6]K, avg_k=22.7, avg_rho=4502.2, avg_cp=533.5, α=9.47e-06 m²/s
+Step    8, Real Time: 0.4000s, Max Temp: 1092.6K, Avg Surface (laser spot): 1013.8K, Pyrometer: 782.5K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.4500s, power=150.0W
+DEBUG: T_top_avg=1013.8K, t=0.4500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.4500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1108.2]K, avg_k=22.8, avg_rho=4501.9, avg_cp=534.3, α=9.48e-06 m²/s
+Step    9, Real Time: 0.4500s, Max Temp: 1108.2K, Avg Surface (laser spot): 1029.7K, Pyrometer: 794.6K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.5000s, power=150.0W
+DEBUG: T_top_avg=1029.7K, t=0.5000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.5000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1122.3]K, avg_k=22.9, avg_rho=4501.6, avg_cp=535.1, α=9.49e-06 m²/s
+Step   10, Real Time: 0.5000s, Max Temp: 1122.3K, Avg Surface (laser spot): 1043.9K, Pyrometer: 805.4K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.5500s, power=150.0W
+DEBUG: T_top_avg=1043.9K, t=0.5500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.5500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1135.0]K, avg_k=22.9, avg_rho=4501.4, avg_cp=535.8, α=9.51e-06 m²/s
+Step   11, Real Time: 0.5500s, Max Temp: 1135.0K, Avg Surface (laser spot): 1056.9K, Pyrometer: 815.3K, Solver: balanced
+STORING RAW DATA: Step 11, t_real=0.5500, max_temp=1135.0K
+  Total data points stored: 2
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.6000s, power=150.0W
+DEBUG: T_top_avg=1056.9K, t=0.6000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.6000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1146.7]K, avg_k=23.0, avg_rho=4501.1, avg_cp=536.5, α=9.52e-06 m²/s
+Step   12, Real Time: 0.6000s, Max Temp: 1146.7K, Avg Surface (laser spot): 1068.8K, Pyrometer: 824.4K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.6500s, power=150.0W
+DEBUG: T_top_avg=1068.8K, t=0.6500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.6500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1157.5]K, avg_k=23.0, avg_rho=4500.9, avg_cp=537.2, α=9.53e-06 m²/s
+Step   13, Real Time: 0.6500s, Max Temp: 1157.5K, Avg Surface (laser spot): 1079.7K, Pyrometer: 832.7K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.7000s, power=150.0W
+DEBUG: T_top_avg=1079.7K, t=0.7000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.7000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1167.4]K, avg_k=23.1, avg_rho=4500.6, avg_cp=537.9, α=9.54e-06 m²/s
+Step   14, Real Time: 0.7000s, Max Temp: 1167.4K, Avg Surface (laser spot): 1089.9K, Pyrometer: 840.5K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.7500s, power=150.0W
+DEBUG: T_top_avg=1089.9K, t=0.7500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.7500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1176.7]K, avg_k=23.1, avg_rho=4500.4, avg_cp=538.5, α=9.55e-06 m²/s
+Step   15, Real Time: 0.7500s, Max Temp: 1176.7K, Avg Surface (laser spot): 1099.4K, Pyrometer: 847.7K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.8000s, power=150.0W
+DEBUG: T_top_avg=1099.4K, t=0.8000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.8000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1185.4]K, avg_k=23.2, avg_rho=4500.2, avg_cp=539.1, α=9.56e-06 m²/s
+Step   16, Real Time: 0.8000s, Max Temp: 1185.4K, Avg Surface (laser spot): 1108.2K, Pyrometer: 854.5K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.8500s, power=150.0W
+DEBUG: T_top_avg=1108.2K, t=0.8500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.8500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1193.6]K, avg_k=23.2, avg_rho=4500.0, avg_cp=539.7, α=9.57e-06 m²/s
+Step   17, Real Time: 0.8500s, Max Temp: 1193.6K, Avg Surface (laser spot): 1116.6K, Pyrometer: 860.8K, Solver: balanced
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.9000s, power=150.0W
+DEBUG: T_top_avg=1116.6K, t=0.9000s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.9000s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[298.0-1201.3]K, avg_k=23.3, avg_rho=4499.8, avg_cp=540.2, α=9.58e-06 m²/s
+Step   18, Real Time: 0.9000s, Max Temp: 1201.3K, Avg Surface (laser spot): 1124.4K, Pyrometer: 866.8K, Solver: balanced
+STORING RAW DATA: Step 18, t_real=0.9000, max_temp=1201.3K
+  Total data points stored: 3
+DEBUG timestep: base_dt=5.000e-02, dt=5.000e-02
+DEBUG: Laser Power Percentage: 50.0%, Power=150.0W
+DEBUG: t_real=0.9500s, power=150.0W
+DEBUG: T_top_avg=1124.4K, t=0.9500s, absorptivity=0.4000
+Laser at (20.00, 25.40) mm
+Power: 150.0W, Absorbed: 60.0W (α=0.400)
+Beam radius: 1.00mm
+Peak intensity: 19.1 MW/m²
+
+=== LASER DEBUG at t=0.9500s ===
+  current_power = 150.0 W
+  absorptivity = 0.400
+  absorbed = 60.0 W
+  beam_radius = 0.001
+TEMP-DEP PROPS: T_range=[297.9-1208.5]K, avg_k=23.3, avg_rho=4499.6, avg_cp=540.8, α=9.58e-06 m²/s
+Step   19, Real Time: 0.9500s, Max Temp: 1208.5K, Avg Surface (laser spot): 1131.8K, Pyrometer: 872.5K, Solver: balanced
+STORING RAW DATA: Step 19, t_real=0.9500, max_temp=1208.5K
+  Total data points stored: 4
+
+Time stepping complete. Preparing results...
+Total time points stored: 4
+
+======================================================================
+SOLVER STATISTICS
+======================================================================
+Total steps: 20
+Profile changes: 0
+Solver failures: 0
+Successful recoveries: 0
+Total Newton iterations: 0
+Avg iterations/step: 0.0
+======================================================================
+
+Extracting surface temperature fields...
+
+======================================================================
+SIMULATION COMPLETE
+======================================================================
+  Radiation environment temp: 298.0 K
+
+======================================================================
+HEAT BALANCE ANALYSIS (Thin Sheet Model)
+======================================================================
+
+INPUT:
+  Laser power:     300.0 W
+  Absorptivity:    0.400
+  Absorbed power:  120.0 W
+
+SURFACE TEMPERATURES:
+  Top (laser):     309.6 K (36.6°C)
+  Bottom:          309.2 K (36.2°C)
+  Edges (avg):     298.0 K (25.0°C)
+
+HEAT LOSSES BY SURFACE:
+  Bottom surface:
+    Area:          2032.0 mm²
+    Radiation:     0.2 W
+    Convection:    0.0 W
+    Total:         0.2 W
+  Top surface:
+    Heat loss:     0.2 W (adiabatic except laser input)
+  Edge surfaces:
+    Area:          181.6 mm²
+    Heat loss:     0.0 W (adiabatic)
+
+TOTAL OUTPUT:      0.4 W
+
+HEAT BALANCE:
+  Input:           120.0 W
+  Output:          0.4 W
+  Difference:      +119.6 W
+  Balance ratio:   0.003
+
+  ⚠️  Heating up (input > output)
+======================================================================
+
+Simulation complete!
+
+Emissivity: constant ε = 0.350

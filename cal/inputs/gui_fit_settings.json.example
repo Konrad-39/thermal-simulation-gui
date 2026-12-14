@@ -1,0 +1,37 @@
+{
+  "MODE": "FINAL",
+  "EXPERIMENTS": [
+    {
+      "name": "profile_600C",
+      "ramp_end_s": 32.0,
+      "pyro_eps_setting": 0.2,
+      "power_file": "/absolute/path/to/600C_power_processed.csv",
+      "temp_file": "/absolute/path/to/600C_pyrometer_data.csv",
+      "fit_min_temp_C": 350,
+      "use_in_fit": true
+    },
+    {
+      "name": "profile_900C_holdout",
+      "ramp_end_s": 32.0,
+      "pyro_eps_setting": 0.35,
+      "power_file": "/absolute/path/to/900C_power_processed.csv",
+      "temp_file": "/absolute/path/to/900C_pyrometer_data.csv",
+      "fit_min_temp_C": 350,
+      "use_in_fit": false
+    }
+  ],
+  "EXPERIMENT_DEFAULTS": {
+    "power_has_header": false,
+    "power_time_col": 0,
+    "power_value_col": 1,
+    "power_is_watts": false,
+    "temp_has_header": true,
+    "temp_time_col": "t_rel_s",
+    "temp_value_col": "T_used_C",
+    "temp_unit": "C",
+    "fit_start_s": 3.0,
+    "fit_end_s": null,
+    "use_in_fit": true,
+    "fit_min_temp_C": 200
+  }
+}

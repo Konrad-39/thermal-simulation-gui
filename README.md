@@ -1,176 +1,69 @@
-3D Thermal Simulation Framework
-A comprehensive 3D thermal simulation framework built with FEniCS for laser heating and thermal analysis applications. Features both GUI and command-line interfaces with advanced capabilities like adaptive mesh refinement, MPI parallelization, and real-time visualization.
+# Thermal Simulation Workflow
 
-Python
-FEniCS
-License
+This repository provides a staged Tkinter workflow for thermal-model validation, mesh convergence, absorptivity fitting, power-driven 3D simulation, and ramp optimization. The current GUI is `thermal_simulation/gui_app_new.py`; the former GUI is retained under `thermal_simulation/legacy_gui/`.
 
-🚀 Features
-Advanced Physics
-3D Transient Heat Conduction: Full 3D finite element modeling
-Laser Heat Sources: Gaussian beam profiles with realistic physics
-Phase Change: Melting and vaporization temperature tracking
-Heat Transfer: Conduction, convection, and radiation
-Material Properties: Temperature-dependent properties support
-Computational Features
-Adaptive Mesh Refinement: Automatic mesh refinement near laser spots
-MPI Parallelization: Domain decomposition for large simulations
-Adaptive Time Stepping: CFL-based and physics-based time step control
-Time Scaling: Accelerated physics simulation for faster results
-User Interface
-Interactive GUI: Point-and-click simulation setup
-Real-Time Monitoring: Progress tracking and live output
-Visualization: Surface plots, cross-sections, and time series
-Batch Processing: Command-line interface for automated runs
-📋 Prerequisites
-Python 3.8 or higher
-Conda package manager (recommended for FEniCS)
-🔧 Installation
-Step 1: Install FEniCS
-Installation Guide: https://me.jhu.edu/nguyenlab/doku.php?id=fenicsx
+The 3D laser solver uses legacy FEniCS (`dolfin`, not FEniCSx). Its core implementation is in `thermal_simulation/simulation/laser_heating.py`, with mesh and timestep support in `Mesh.py` and `timestep.py`.
 
-Conda Installation (Recommended):
+## Launch
 
-# Create a new conda environment
-conda create -n fenics python=3.9
+From the repository directory, run:
 
-# Activate the environment
-conda activate fenics
+```bash
+python thermal_simulation/main.py
+```
 
-# Install FEniCS from conda-forge
-conda install -c conda-forge fenics
+`main.py` launches the staged GUI by default. You can also launch the interface directly:
 
-# Verify installation
-python -c "import dolfin; print('FEniCS installed successfully')"
+```bash
+python thermal_simulation/gui_app_new.py
+```
 
-# Install FEniCS from conda-forge
-conda install -c conda-forge fenics
+The FEniCS and Python dependencies are listed in `thermal_simulation/environmental.yml` and `thermal_simulation/requirements.txt`. Use an environment with `dolfin` available; Tkinter must also be installed for the GUI.
 
-# Verify installation
-python -c "import dolfin; print('FEniCS installed successfully')"
-Alternative: Docker Installation
+## Workflow
 
-# Pull the official FEniCS container
-docker pull dolfinx/dolfinx:stable
+The GUI has five tabs:
 
-# Run with GUI support (Linux)
-docker run -ti --rm -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix dolfinx/dolfinx:stable
+1. **Solver validation** — compares simplified 1D and 2D thermal cases with analytical reference solutions.
+2. **Mesh convergence** — runs a graded-mesh resolution ladder with the same physical and temporal settings at each level, then selects the coarsest level meeting the surface-temperature, depth-profile, and gradient criteria.
+3. **Fit absorptivity** — runs the fitting pipeline using a JSON settings file that specifies experiment paths, time columns, ramp ends, emissivity settings, and fit/holdout selections.
+4. **Power simulation** — runs the full-domain, quarter-symmetry, or paired full/quarter 3D laser simulation using a power-history CSV. A fitted absorptivity model and mesh calibration can be loaded or carried forward from earlier tabs.
+5. **Ramp optimizer** — searches ramp-rate and hold-time schedules using an axisymmetric reduced thermal model. Optional 3D temperature-boundary and power-driven replays are available.
 
-# Pull the official FEniCS container
-docker pull dolfinx/dolfinx:stable
+Mesh, material-property, and fitted absorptivity settings can be carried between tabs during a GUI session. For later sessions, save and load calibration files: the mesh stage writes `mesh_calibration.json`; fit runs produce model or parameter JSON files. Example inputs are `cal/inputs/gui_fit_settings.json.example` and `cal/inputs/mesh_levels.json.example`.
 
-# Run with GUI support (Linux)
-docker run -ti --rm -e DISPLAY=$DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix dolfinx/dolfinx:stable
-Step 2: Install Python Dependencies
+See [GUI_WORKFLOW_NEW.md](./GUI_WORKFLOW_NEW.md) for detailed setup, stage handoff, input formats, saved-calibration reuse, and data-export instructions.
 
-# Clone the repository
-git clone https://github.com/yourusername/thermal-simulation.git
-cd thermal-simulation
+## Code layout
 
-# Install Python dependencies
-pip install -r requirements.txt
+```text
+thermal_simulation/
+  gui_app_new.py                  # Current five-stage GUI
+  main.py                         # GUI and legacy batch entry point
+  legacy_gui/                     # Retained previous GUI
+  simulation/
+    analytical_validation.py      # Analytical benchmark cases
+    laser_heating.py              # Full 3D FEniCS laser solver
+    beam_temp_bc.py               # 3D prescribed-temperature solver
+    Mesh.py                       # Mesh generation and refinement
+    timestep.py                   # Solver and timestep helpers
 
-# Clone the repository
-git clone https://github.com/yourusername/thermal-simulation.git
-cd thermal-simulation
+mesh_convergence_gui.py           # GUI adapter for mesh convergence
+multi_fit_gui.py                  # GUI adapter for absorptivity fitting
+laser_heating_gui.py              # GUI adapter for power simulations
+quarter_sim_laser_heating_gui.py  # GUI adapter for quarter-domain runs
+ramp_optimizer_gui.py             # GUI adapter for ramp optimization
 
-# Install Python dependencies
-pip install -r requirements.txt
-🚀 Quick Start
+mesh_convergence_gui_model.py     # GUI-specific mesh-convergence runner
+ramp_optimizer_gui_model.py       # GUI-specific ramp-optimizer model
+manual/                           # Standalone comparison and tuning utilities
+cal/                              # Example inputs and archived calibration runs
+```
 
-python main.py
-⚙️ Key Parameters
-Note: This version does not take into account temperature dependencies
+The GUI is an orchestration layer: adapters apply per-run settings and call the shared solver or fitting engines. The mesh-convergence and ramp-optimizer GUI models are separate GUI-specific implementations; the fit and quarter-domain adapters use their corresponding shared engines. The legacy GUI and its batch options are retained, but the staged workflow described above is the current graphical interface.
 
-Material Properties
+## Outputs and exports
 
-{
-    'k': 45.0,           # Thermal conductivity (W/m·K)
-    'rho': 7850.0,       # Density (kg/m³)
-    'cp': 460.0,         # Specific heat (J/kg·K)
-    'T_melt': 1811.0,    # Melting temperature (K)
-    'T_ambient': 298.0,  # Ambient temperature (K)
-}
-Laser Parameters
+Each workflow tab has an **Export data…** action. It creates a timestamped export folder with a manifest and available stage outputs, such as convergence summaries, calibration JSON, fit parameters, FEM arrays, comparison CSVs, or ramp scans. Saved mesh and absorptivity calibrations can be reused without rerunning those stages.
 
-{
-    'laser_power': 1000,     # Laser power (W)
-    'beam_radius': 0.001,    # Beam radius (m)
-    'laser_speed': 0.01,     # Scanning speed (m/s)
-    'absorption': 0.3,       # Material absorption coefficient
-}
-
-Simulation Settings
-
-{
-    'total_time': 1.0,           # Total simulation time (s)
-    'dt': 0.001,                 # Time step (s)
-    'mesh_resolution': 32,       # Base mesh resolution
-    'adaptive_refinement': True, # Enable adaptive mesh refinement
-    'time_scale_factor': 1.0,    # Time acceleration factor
-}
-
-📁 Project Structure
-
-thermal-simulation/
-├── main.py                  # Entry point (GUI/batch modes)
-├── gui_app.py              # Tkinter-based GUI application
-├── simulation/             # Core simulation package
-│   ├── __init__.py         # Package initialization
-│   ├── base.py             # Base simulation class
-│   ├── fixed_temp.py       # Fixed temperature simulations
-│   ├── laser_heating.py    # 3D laser heating simulations
-│   ├── Mesh.py             # Mesh handling and refinement
-│   └── timestep.py         # Time stepping utilities
-├── examples/               # Usage examples
-├── docs/                   # Documentation
-└── tests/                  # Unit tests (if available)
-📊 Simulation Types
-1. Laser Heating Simulation (LaserHeatingSimulation)
-Moving laser heat source with Gaussian beam profile
-Beer-Lambert depth attenuation
-Radiation and convection boundary conditions
-Adaptive time stepping based on power profiles
-Melt pool tracking and analysis
-Support for time-varying power profiles
-2. Fixed Temperature Simulation (FixedTempSimulation)
-Fixed temperature boundary conditions
-Convective heat transfer modeling
-1D/2D simulations for validation
-Educational and benchmarking purposes
-🤝 Contributing
-Fork the repository
-Create a feature branch (git checkout -b feature/amazing-feature)
-Commit your changes (git commit -m 'Add amazing feature')
-Push to the branch (git push origin feature/amazing-feature)
-Open a Pull Request
-📄 License
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-👨‍💻 Author
-Konrad Muly
-
-Institution: Johns Hopkins University
-🙏 Acknowledgments
-FEniCS Project for the finite element framework
-Johns Hopkins University for computational resources
-📚 Citation
-If you use this software in your research, please cite:
-
-bibtex
-Copy code
-@software{thermal_simulation_framework,
-    title={3D Thermal Simulation Framework with FEniCS},
-    author={Konrad Muly},
-    year={2024},
-    url={https://github.com/yourusername/thermal-simulation}
-}
-🐛 Known Issues
-FEniCS installation can be complex on some systems - use conda when possible
-Large 3D meshes may require significant memory (>8GB RAM recommended)
-MPI parallelization requires proper MPI installation
-Temperature-dependent material properties not yet implemented
-📈 Performance Tips
-Use time_scale_factor > 1 for faster preliminary results
-Enable adaptive refinement only when needed (computationally expensive)
-For large simulations, consider using MPI: mpirun -n 4 python main.py
+For standalone utilities and archived calibration runs, see [manual/README.md](./manual/README.md) and [cal/README.md](./cal/README.md).

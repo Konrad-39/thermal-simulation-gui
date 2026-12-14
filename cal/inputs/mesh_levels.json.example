@@ -1,0 +1,38 @@
+[
+  {
+    "name": "M0_screen",
+    "cells_across_beam": 6,
+    "fine_zone_radius_factor": 2.0,
+    "far_growth_ratio": 1.4,
+    "z_first_layer_microns": 40.0,
+    "z_growth_ratio": 1.3,
+    "max_cells": 1500000
+  },
+  {
+    "name": "M1",
+    "cells_across_beam": 8,
+    "fine_zone_radius_factor": 2.0,
+    "far_growth_ratio": 1.4,
+    "z_first_layer_microns": 25.0,
+    "z_growth_ratio": 1.3,
+    "max_cells": 1500000
+  },
+  {
+    "name": "M2",
+    "cells_across_beam": 12,
+    "fine_zone_radius_factor": 2.0,
+    "far_growth_ratio": 1.4,
+    "z_first_layer_microns": 15.0,
+    "z_growth_ratio": 1.3,
+    "max_cells": 1500000
+  },
+  {
+    "name": "M3",
+    "cells_across_beam": 16,
+    "fine_zone_radius_factor": 2.0,
+    "far_growth_ratio": 1.4,
+    "z_first_layer_microns": 10.0,
+    "z_growth_ratio": 1.3,
+    "max_cells": 1500000
+  }
+]
